@@ -1090,15 +1090,10 @@ export function createWizardUI(callbacks = {}) {
           interactive: true,
           onSelect: (cardId) => {
             if (!isMyPlayTurn || !legalIdSet.has(cardId)) return;
-            if (selectedCardId === cardId) {
-              // Second tap plays card immediately
-              selectedCardId = null;
-              callbacks.onPlayCard?.(cardId);
-            } else {
-              selectedCardId = cardId;
-              playSelectCard();
-              renderHand(latestView);
-            }
+            if (selectedCardId === cardId) return;
+            selectedCardId = cardId;
+            playSelectCard();
+            renderHand(latestView);
           },
         });
       };
