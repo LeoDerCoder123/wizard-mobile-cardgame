@@ -537,14 +537,38 @@ textarea {
 .trump-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  padding: 4px 7px;
-  border-radius: 8px;
-  background: rgba(15, 29, 46, 0.9);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.75rem;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(15, 29, 46, 0.92);
+  border: 1.5px solid var(--border-subtle);
+  font-size: 0.76rem;
+  font-weight: 700;
   white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.trump-badge.is-blue {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: rgba(96, 165, 250, 0.75);
+}
+.trump-badge.is-green {
+  background: rgba(22, 163, 74, 0.24);
+  border-color: rgba(74, 222, 128, 0.75);
+}
+.trump-badge.is-red {
+  background: rgba(220, 38, 38, 0.24);
+  border-color: rgba(248, 113, 113, 0.75);
+}
+.trump-badge.is-yellow {
+  background: rgba(217, 119, 6, 0.26);
+  border-color: rgba(251, 191, 36, 0.75);
+}
+.trump-badge.is-none {
+  background: rgba(30, 41, 59, 0.75);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--text-secondary);
 }
 
 .trump-badge-content {
@@ -555,9 +579,11 @@ textarea {
 
 .trump-label {
   color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.7rem;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 390px) {
   .trump-label {
     display: none;
   }
@@ -672,8 +698,28 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.72rem;
+  gap: 6px;
+  font-size: 0.74rem;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.player-stat-tricks {
+  font-weight: 700;
+  color: #e2e8f0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.player-stat-tricks.is-hit {
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+}
+
+.player-stat-score {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 /* Row 3: Central Trick Area (minmax(0, 1fr)) */
@@ -706,42 +752,155 @@ textarea {
   width: 100%;
   max-width: 460px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.86rem;
   font-weight: 600;
   color: var(--text-secondary);
   text-align: center;
 }
 
-.trump-preview-wrap {
+.status-prompt-line {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.status-prompt-line.is-my-turn {
+  color: #fef08a;
+}
+
+.table-info-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.trump-preview-wrap,
+.lead-suit-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: 10px;
-  background: rgba(8, 18, 30, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(8, 18, 30, 0.68);
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  font-size: 0.76rem;
+}
+
+.trump-preview-wrap .field-label,
+.lead-suit-pill .field-label {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.trump-preview-text,
+.trump-preview-value {
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.trump-preview-blue,
+.lead-suit-pill.is-blue {
+  border-color: rgba(96, 165, 250, 0.65);
+  background: rgba(30, 58, 138, 0.3);
+}
+.trump-preview-green,
+.lead-suit-pill.is-green {
+  border-color: rgba(74, 222, 128, 0.65);
+  background: rgba(20, 83, 45, 0.3);
+}
+.trump-preview-red,
+.lead-suit-pill.is-red {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.3);
+}
+.trump-preview-yellow,
+.lead-suit-pill.is-yellow {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(120, 53, 15, 0.32);
+}
+.trump-preview-WIZARD {
+  border-color: rgba(250, 204, 21, 0.7);
+  background: rgba(91, 33, 182, 0.35);
+}
+.trump-preview-JESTER {
+  border-color: rgba(94, 234, 212, 0.65);
+  background: rgba(19, 78, 74, 0.35);
+}
+.lead-suit-pill.is-free {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(46, 16, 101, 0.25);
 }
 
 .trick-cards {
   width: 100%;
   max-width: 480px;
+  min-height: 126px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 0;
+  align-items: flex-end;
+  gap: 10px 10px;
+  padding: 12px 10px 10px;
+  border-radius: 16px;
+  background: rgba(6, 20, 28, 0.46);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.trick-cards.is-empty {
+  min-height: 76px;
+  align-items: center;
+  border-style: dashed;
+  background: rgba(6, 20, 28, 0.26);
+}
+
+.trick-empty-hint {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .trick-slot {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+}
+
+.trick-slot.is-first .wizard-card {
+  border-style: solid;
+}
+
+.trick-order-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  line-height: 1.2;
+}
+
+.trick-order-badge.is-first {
+  color: #082f49;
+  background: #38bdf8;
+  border-color: #bae6fd;
+  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.35);
 }
 
 .trick-slot-player {
@@ -756,6 +915,7 @@ textarea {
 
 .trick-slot-player.is-winner {
   color: var(--accent-gold);
+  font-weight: 800;
 }
 
 /* Mid-table panels inside Row 3 */

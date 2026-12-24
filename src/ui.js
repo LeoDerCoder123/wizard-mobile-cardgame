@@ -64,6 +64,7 @@ export function createWizardUI(callbacks = {}) {
     lobbyRulesBtn: document.getElementById('lobby-rules-btn'),
 
     roundIndicator: document.getElementById('round-indicator'),
+    trumpBadge: document.getElementById('trump-badge'),
     trumpBadgeContent: document.getElementById('trump-badge-content'),
     truthBlockBtn: document.getElementById('truth-block-btn'),
     rulesBtn: document.getElementById('rules-btn'),
@@ -342,6 +343,11 @@ export function createWizardUI(callbacks = {}) {
     dom.trumpBadgeContent.replaceChildren(
       createSuitBadgeContent(publicState.trumpSuit)
     );
+    const suitClass =
+      publicState.trumpSuit && SUIT_META[publicState.trumpSuit]
+        ? `is-${publicState.trumpSuit}`
+        : 'is-none';
+    dom.trumpBadge.className = `trump-badge ${suitClass}`;
   }
 
   function renderPlayersBar(publicState, localPlayerId) {
@@ -383,8 +389,19 @@ export function createWizardUI(callbacks = {}) {
 
       const stats = el('div', 'player-chip-stats');
       const bidText = p.bid === null || p.bid === undefined ? '–' : String(p.bid);
-      stats.appendChild(el('span', '', `Stiche: ${p.tricksWon ?? 0}/${bidText}`));
-      stats.appendChild(el('span', '', `${p.totalScore ?? 0} Pkt`));
+      const tricksBadge = el(
+        'span',
+        `player-stat-tricks ${p.bid !== null && p.bid !== undefined && (p.tricksWon ?? 0) === p.bid ? 'is-hit' : ''}`,
+        `${p.tricksWon ?? 0}/${bidText}`
+      );
+      tricksBadge.title = 'Gewonnene Stiche / Ansage';
+      const scoreBadge = el(
+        'span',
+        'player-stat-score',
+        `${p.totalScore ?? 0} P.`
+      );
+      stats.appendChild(tricksBadge);
+      stats.appendChild(scoreBadge);
 
       chip.appendChild(top);
       chip.appendChild(stats);
@@ -415,25 +432,8 @@ export function createWizardUI(callbacks = {}) {
       dom.trickBanner.textContent = '';
     }
 
-    // 2. Center status prompt + revealed trump card reminder
+    // 2. Center status prompt + clear trump/lead info pills
     dom.centerStatus.replaceChildren();
-    if (publicState.trumpCard) {
-      const preview = el('div', 'trump-preview-wrap');
-      preview.appendChild(el('span', 'field-label', 'Aufgedeckt:'));
-      if (publicState.trumpCard.type === CARD_TYPES.WIZARD) {
-        preview.appendChild(createSuitSvg('WIZARD', 'badge-svg-icon'));
-        preview.appendChild(el('span', '', 'Zauberer'));
-      } else if (publicState.trumpCard.type === CARD_TYPES.JESTER) {
-        preview.appendChild(createSuitSvg('JESTER', 'badge-svg-icon'));
-        preview.appendChild(el('span', '', 'Narr'));
-      } else {
-        preview.appendChild(
-          createSuitBadgeContent(publicState.trumpCard.suit)
-        );
-        preview.appendChild(el('span', '', String(publicState.trumpCard.value)));
-      }
-      dom.centerStatus.appendChild(preview);
-    }
 
     const activePlayer =
       Number.isInteger(publicState.currentTurnIndex) &&
@@ -468,16 +468,86 @@ export function createWizardUI(callbacks = {}) {
     }
 
     if (promptText) {
-      dom.centerStatus.appendChild(el('span', '', promptText));
+      dom.centerStatus.appendChild(
+        el(
+          'div',
+          `status-prompt-line ${activePlayer?.id === localPlayerId && (publicState.phase === 'CHOOSE_TRUMP' || publicState.phase === 'BIDDING' || publicState.phase === 'PLAYING') ? 'is-my-turn' : ''}`,
+          promptText
+        )
+      );
     }
 
-    // 3. Trick Cards
-    dom.trickCards.replaceChildren();
     const trickToRender =
       publicState.phase === 'TRICK_COMPLETE' &&
       publicState.lastTrickResult?.cards?.length
         ? publicState.lastTrickResult.cards
         : publicState.currentTrick ?? [];
+
+    const infoRow = el('div', 'table-info-row');
+
+    if (publicState.trumpCard) {
+      const trumpKind =
+        publicState.trumpCard.type === CARD_TYPES.WIZARD
+          ? 'WIZARD'
+          : publicState.trumpCard.type === CARD_TYPES.JESTER
+            ? 'JESTER'
+            : publicState.trumpCard.suit;
+      const preview = el(
+        'div',
+        `trump-preview-wrap trump-preview-${trumpKind}`
+      );
+      preview.appendChild(el('span', 'field-label', 'Trumpf-Karte'));
+      if (publicState.trumpCard.type === CARD_TYPES.WIZARD) {
+        preview.appendChild(createSuitSvg('WIZARD', 'badge-svg-icon'));
+        preview.appendChild(el('span', 'trump-preview-text', 'Zauberer'));
+      } else if (publicState.trumpCard.type === CARD_TYPES.JESTER) {
+        preview.appendChild(createSuitSvg('JESTER', 'badge-svg-icon'));
+        preview.appendChild(el('span', 'trump-preview-text', 'Narr'));
+      } else {
+        preview.appendChild(
+          createSuitBadgeContent(publicState.trumpCard.suit)
+        );
+        preview.appendChild(
+          el('span', 'trump-preview-value', String(publicState.trumpCard.value))
+        );
+      }
+      infoRow.appendChild(preview);
+    } else if (publicState.phase !== 'LOBBY' && publicState.round > 0) {
+      const preview = el('div', 'trump-preview-wrap trump-preview-none');
+      preview.appendChild(el('span', 'field-label', 'Letzte Runde'));
+      preview.appendChild(el('span', 'trump-preview-text', 'Kein Trumpf'));
+      infoRow.appendChild(preview);
+    }
+
+    if (
+      trickToRender.length > 0 &&
+      (publicState.phase === 'PLAYING' || publicState.phase === 'TRICK_COMPLETE')
+    ) {
+      const leadSuit = determineLeadSuit(trickToRender);
+      const leadPill = el(
+        'div',
+        `lead-suit-pill ${leadSuit ? `is-${leadSuit}` : 'is-free'}`
+      );
+      if (leadSuit && SUIT_META[leadSuit]) {
+        leadPill.appendChild(el('span', 'field-label', 'Bedienen'));
+        leadPill.appendChild(createSuitBadgeContent(leadSuit));
+      } else {
+        leadPill.appendChild(el('span', 'field-label', 'Bedienen'));
+        leadPill.appendChild(el('span', 'trump-preview-text', 'Freie Wahl'));
+      }
+      infoRow.appendChild(leadPill);
+    }
+
+    if (infoRow.childNodes.length > 0) {
+      dom.centerStatus.appendChild(infoRow);
+    }
+
+    // 3. Trick Cards (with explicit play-order badges 1., 2., 3. ...)
+    dom.trickCards.replaceChildren();
+    const showTrickStage =
+      trickToRender.length > 0 || publicState.phase === 'PLAYING';
+    dom.trickCards.hidden = !showTrickStage;
+    dom.trickCards.classList.toggle('is-empty', trickToRender.length === 0);
 
     let leadingTrickPosition = -1;
     if (trickToRender.length > 0) {
@@ -492,25 +562,55 @@ export function createWizardUI(callbacks = {}) {
       }
     }
 
-    trickToRender.forEach((entry, idx) => {
-      const slot = el('div', 'trick-slot');
-      const isWinner = idx === leadingTrickPosition;
-      const cardEl = createCardElement(entry.card, {
-        trumpSuit: publicState.trumpSuit,
-        interactive: false,
-        compact: true,
-        isWinning: isWinner,
-      });
-      const pName = players[entry.playerIndex]?.name ?? 'Spieler';
-      const nameLabel = el(
-        'span',
-        `trick-slot-player ${isWinner ? 'is-winner' : ''}`,
-        isWinner ? `★ ${pName}` : pName
+    if (
+      trickToRender.length === 0 &&
+      publicState.phase === 'PLAYING'
+    ) {
+      const starterName = activePlayer?.name ?? 'Startspieler';
+      const placeholder = el(
+        'div',
+        'trick-empty-hint',
+        activePlayer?.id === localPlayerId
+          ? 'Du spielst die 1. Karte dieses Stichs'
+          : `Warte auf 1. Karte von ${starterName} …`
       );
-      slot.appendChild(cardEl);
-      slot.appendChild(nameLabel);
-      dom.trickCards.appendChild(slot);
-    });
+      dom.trickCards.appendChild(placeholder);
+    } else {
+      trickToRender.forEach((entry, idx) => {
+        const isFirst = idx === 0;
+        const isWinner = idx === leadingTrickPosition;
+        const slot = el(
+          'div',
+          `trick-slot ${isFirst ? 'is-first' : ''} ${isWinner ? 'is-winner-slot' : ''}`
+        );
+
+        const orderBadge = el(
+          'span',
+          `trick-order-badge ${isFirst ? 'is-first' : ''}`,
+          isFirst ? '1. Start' : `${idx + 1}.`
+        );
+        orderBadge.title = isFirst
+          ? 'Zuerst gelegte Karte'
+          : `${idx + 1}. gelegte Karte`;
+
+        const cardEl = createCardElement(entry.card, {
+          trumpSuit: publicState.trumpSuit,
+          interactive: false,
+          compact: true,
+          isWinning: isWinner,
+        });
+        const pName = players[entry.playerIndex]?.name ?? 'Spieler';
+        const nameLabel = el(
+          'span',
+          `trick-slot-player ${isWinner ? 'is-winner' : ''}`,
+          isWinner ? `★ ${pName}` : pName
+        );
+        slot.appendChild(orderBadge);
+        slot.appendChild(cardEl);
+        slot.appendChild(nameLabel);
+        dom.trickCards.appendChild(slot);
+      });
+    }
 
     // 4. Phase Mid-Panels inside Row 3
     dom.chooseTrumpPanel.hidden = true;
