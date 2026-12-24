@@ -1,8 +1,8 @@
 import * as mqttModule from 'mqtt';
 
 export const MQTT_BROKERS = Object.freeze([
-  'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
   'wss://test.mosquitto.org:8081/mqtt',
 ]);
 
@@ -11,8 +11,8 @@ export const TOPIC_PREFIX = 'wizard-app-v1';
 export const CLIENT_IDENTITY_KEY = 'wizard_client_identity_v1';
 export const MAX_PROCESSED_ACTION_IDS = 250;
 
-const DEFAULT_PROBE_TIMEOUT_MS = 4500;
-const DEFAULT_CODE_PROBE_TIMEOUT_MS = 3500;
+const DEFAULT_PROBE_TIMEOUT_MS = 10000;
+const DEFAULT_CODE_PROBE_TIMEOUT_MS = 8000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 5000;
 const DEFAULT_OFFLINE_THRESHOLD_MS = 15000;
 
