@@ -548,7 +548,7 @@ export function createWizardUI(callbacks = {}) {
       dom.trickBanner.textContent = '';
     }
 
-    // 2. Center status prompt + clear trump/lead info pills
+    // 2. Center header: real visual Trump card top-left + status/pills on the right
     dom.centerStatus.replaceChildren();
 
     const activePlayer =
@@ -583,8 +583,53 @@ export function createWizardUI(callbacks = {}) {
       promptText = 'Spiel beendet!';
     }
 
+    const trickToRender =
+      publicState.phase === 'TRICK_COMPLETE' &&
+      publicState.lastTrickResult?.cards?.length
+        ? publicState.lastTrickResult.cards
+        : publicState.currentTrick ?? [];
+
+    const tableHeader = el('div', 'table-top-strip');
+
+    // Top-left full visual Trump card slot
+    if (publicState.phase !== 'LOBBY' && publicState.round > 0) {
+      const trumpSlot = el('div', 'trump-card-corner');
+      trumpSlot.dataset.testid = 'trump-card-corner';
+      if (publicState.trumpCard) {
+        const trumpCardEl = createCardElement(publicState.trumpCard, {
+          trumpSuit: publicState.trumpSuit,
+          interactive: false,
+          compact: true,
+        });
+        trumpCardEl.classList.add('card-trump-corner');
+        trumpSlot.appendChild(trumpCardEl);
+        if (publicState.trumpCard.type === CARD_TYPES.WIZARD) {
+          const cap = el('div', 'trump-card-caption');
+          if (publicState.trumpSuit && SUIT_META[publicState.trumpSuit]) {
+            cap.appendChild(createSuitBadgeContent(publicState.trumpSuit));
+          } else {
+            cap.textContent = 'Farbwahl';
+          }
+          trumpSlot.appendChild(cap);
+        } else if (publicState.trumpCard.type === CARD_TYPES.JESTER) {
+          trumpSlot.appendChild(el('span', 'trump-card-caption', 'Kein Trumpf'));
+        } else {
+          trumpSlot.appendChild(el('span', 'trump-card-caption', 'Trumpf'));
+        }
+      } else {
+        const emptyCard = el('div', 'trump-card-placeholder');
+        emptyCard.appendChild(el('span', '', 'Kein\nTrumpf'));
+        trumpSlot.appendChild(emptyCard);
+        trumpSlot.appendChild(el('span', 'trump-card-caption', 'Letzte Rd.'));
+      }
+      tableHeader.appendChild(trumpSlot);
+    }
+
+    // Right side: status prompt + compact badges
+    const headerRight = el('div', 'table-top-meta');
+
     if (promptText) {
-      dom.centerStatus.appendChild(
+      headerRight.appendChild(
         el(
           'div',
           `status-prompt-line ${activePlayer?.id === localPlayerId && (publicState.phase === 'CHOOSE_TRUMP' || publicState.phase === 'BIDDING' || publicState.phase === 'PLAYING') ? 'is-my-turn' : ''}`,
@@ -593,47 +638,7 @@ export function createWizardUI(callbacks = {}) {
       );
     }
 
-    const trickToRender =
-      publicState.phase === 'TRICK_COMPLETE' &&
-      publicState.lastTrickResult?.cards?.length
-        ? publicState.lastTrickResult.cards
-        : publicState.currentTrick ?? [];
-
     const infoRow = el('div', 'table-info-row');
-
-    if (publicState.trumpCard) {
-      const trumpKind =
-        publicState.trumpCard.type === CARD_TYPES.WIZARD
-          ? 'WIZARD'
-          : publicState.trumpCard.type === CARD_TYPES.JESTER
-            ? 'JESTER'
-            : publicState.trumpCard.suit;
-      const preview = el(
-        'div',
-        `trump-preview-wrap trump-preview-${trumpKind}`
-      );
-      preview.appendChild(el('span', 'field-label', 'Trumpf-Karte'));
-      if (publicState.trumpCard.type === CARD_TYPES.WIZARD) {
-        preview.appendChild(createSuitSvg('WIZARD', 'badge-svg-icon'));
-        preview.appendChild(el('span', 'trump-preview-text', 'Zauberer'));
-      } else if (publicState.trumpCard.type === CARD_TYPES.JESTER) {
-        preview.appendChild(createSuitSvg('JESTER', 'badge-svg-icon'));
-        preview.appendChild(el('span', 'trump-preview-text', 'Narr'));
-      } else {
-        preview.appendChild(
-          createSuitBadgeContent(publicState.trumpCard.suit)
-        );
-        preview.appendChild(
-          el('span', 'trump-preview-value', String(publicState.trumpCard.value))
-        );
-      }
-      infoRow.appendChild(preview);
-    } else if (publicState.phase !== 'LOBBY' && publicState.round > 0) {
-      const preview = el('div', 'trump-preview-wrap trump-preview-none');
-      preview.appendChild(el('span', 'field-label', 'Letzte Runde'));
-      preview.appendChild(el('span', 'trump-preview-text', 'Kein Trumpf'));
-      infoRow.appendChild(preview);
-    }
 
     if (
       trickToRender.length > 0 &&
@@ -654,7 +659,7 @@ export function createWizardUI(callbacks = {}) {
       infoRow.appendChild(leadPill);
     }
 
-    // Ansagen-Spannungsbarometer during PLAYING / TRICK_COMPLETE
+    // Ansagen-Spannungsbarometer during BIDDING / PLAYING / TRICK_COMPLETE
     if (
       (publicState.phase === 'PLAYING' ||
         publicState.phase === 'TRICK_COMPLETE' ||
@@ -687,15 +692,19 @@ export function createWizardUI(callbacks = {}) {
     }
 
     if (infoRow.childNodes.length > 0) {
-      dom.centerStatus.appendChild(infoRow);
+      headerRight.appendChild(infoRow);
     }
 
-    // 3. Trick Cards (with explicit play-order badges 1., 2., 3. ...)
+    tableHeader.appendChild(headerRight);
+    dom.centerStatus.appendChild(tableHeader);
+
+    // 3. Trick Cards (adaptive layout: 1-3 row, 4-6 clean 3-col grid)
     dom.trickCards.replaceChildren();
     const showTrickStage =
       trickToRender.length > 0 || publicState.phase === 'PLAYING';
     dom.trickCards.hidden = !showTrickStage;
     dom.trickCards.classList.toggle('is-empty', trickToRender.length === 0);
+    dom.trickCards.classList.toggle('is-dense', trickToRender.length >= 4);
 
     let leadingTrickPosition = -1;
     if (trickToRender.length > 0) {
@@ -1060,16 +1069,24 @@ export function createWizardUI(callbacks = {}) {
       lastHandRenderKey = handRenderKey;
       dom.handCards.replaceChildren();
 
-      for (const card of sorted) {
+      const count = sorted.length;
+      const isTwoRow = count >= 10;
+      const isMedium = count >= 6 && count < 10;
+      dom.handCards.classList.toggle('is-two-row', isTwoRow);
+      dom.handCards.classList.toggle('is-medium', isMedium);
+      dom.handCards.dataset.cardCount = String(count);
+
+      const makeHandCardEl = (card) => {
         const isLegal = isMyPlayTurn ? legalIdSet.has(card.id) : false;
         const isBlocked = isMyPlayTurn && !isLegal;
         const isSelected = isLegal && selectedCardId === card.id;
 
-        const cardEl = createCardElement(card, {
+        return createCardElement(card, {
           trumpSuit: publicState.trumpSuit,
           isLegal,
           isBlocked,
           isSelected,
+          compact: isTwoRow,
           interactive: true,
           onSelect: (cardId) => {
             if (!isMyPlayTurn || !legalIdSet.has(cardId)) return;
@@ -1084,8 +1101,44 @@ export function createWizardUI(callbacks = {}) {
             }
           },
         });
+      };
 
-        dom.handCards.appendChild(cardEl);
+      if (isTwoRow) {
+        dom.handCards.classList.remove('is-five');
+        const splitIdx = Math.ceil(count / 2);
+        const topRow = el('div', 'hand-row hand-row-top');
+        const bottomRow = el('div', 'hand-row hand-row-bottom');
+        const maxPerRow = Math.max(splitIdx, count - splitIdx);
+        // Exact overlap so 10..20 cards fit cleanly inside ~370px mobile width with readable corners
+        const overlapPx =
+          maxPerRow <= 6
+            ? 2
+            : maxPerRow <= 7
+              ? -7
+              : maxPerRow <= 8
+                ? -14
+                : maxPerRow <= 9
+                  ? -19
+                  : -24;
+        topRow.style.setProperty('--hand-overlap', `${overlapPx}px`);
+        bottomRow.style.setProperty('--hand-overlap', `${overlapPx}px`);
+
+        sorted.slice(0, splitIdx).forEach((card) => topRow.appendChild(makeHandCardEl(card)));
+        sorted.slice(splitIdx).forEach((card) => bottomRow.appendChild(makeHandCardEl(card)));
+        dom.handCards.appendChild(topRow);
+        dom.handCards.appendChild(bottomRow);
+      } else {
+        if (isMedium) {
+          const overlapPx =
+            count <= 6 ? -3 : count <= 7 ? -13 : count <= 8 ? -20 : -26;
+          dom.handCards.style.setProperty('--hand-overlap', `${overlapPx}px`);
+        } else {
+          dom.handCards.style.removeProperty('--hand-overlap');
+        }
+        dom.handCards.classList.toggle('is-five', count === 5);
+        for (const card of sorted) {
+          dom.handCards.appendChild(makeHandCardEl(card));
+        }
       }
 
       dom.handCards.scrollLeft = prevScrollLeft;
