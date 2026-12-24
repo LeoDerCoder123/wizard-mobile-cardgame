@@ -49,6 +49,7 @@ export function topicsForRoom(roomCode) {
   return {
     publicTopic: `${base}/public`,
     actionTopic: `${base}/action`,
+    emoteTopic: `${base}/emote`,
     handTopic: (token) => `${base}/hand/${token}`,
   };
 }
@@ -835,13 +836,14 @@ export function createWizardNetwork(deps = {}) {
   }
 
   function attachHostRuntimeHandlers(client, roomCode, brokerIndex, seq) {
-    const { actionTopic } = topicsForRoom(roomCode);
+    const { actionTopic, emoteTopic } = topicsForRoom(roomCode);
 
     client.on('connect', () => {
       if (seq !== connectionSeq) return;
       client.subscribe(actionTopic, { qos: 1 }, (err) => {
         if (err) emitError(err);
       });
+      client.subscribe(emoteTopic, { qos: 0 });
       emitStatus('connected');
     });
 
@@ -866,13 +868,17 @@ export function createWizardNetwork(deps = {}) {
     });
 
     client.on('message', (topic, payload) => {
-      if (seq !== connectionSeq || topic !== actionTopic) return;
+      if (seq !== connectionSeq) return;
       try {
-        const action = decodeMqttPayload(payload);
-        if (!action || typeof action !== 'object') return;
-        activeCallbacks.onHostAction?.(action, { topic, roomCode, brokerIndex });
+        const msg = decodeMqttPayload(payload);
+        if (!msg || typeof msg !== 'object') return;
+        if (topic === actionTopic) {
+          activeCallbacks.onHostAction?.(msg, { topic, roomCode, brokerIndex });
+        } else if (topic === emoteTopic) {
+          activeCallbacks.onEmote?.(msg);
+        }
       } catch {
-        // Ignore malformed action payload
+        // Ignore malformed payload
       }
     });
   }
@@ -953,13 +959,14 @@ export function createWizardNetwork(deps = {}) {
   }
 
   function attachGuestRuntimeHandlers(client, roomCode, playerSecretToken, seq) {
-    const { publicTopic, handTopic } = topicsForRoom(roomCode);
+    const { publicTopic, handTopic, emoteTopic } = topicsForRoom(roomCode);
     const myHandTopic = handTopic(playerSecretToken);
 
     client.on('connect', () => {
       if (seq !== connectionSeq) return;
       client.subscribe(publicTopic, { qos: 1 });
       client.subscribe(myHandTopic, { qos: 1 });
+      client.subscribe(emoteTopic, { qos: 0 });
       emitStatus('connected');
     });
 
@@ -992,6 +999,8 @@ export function createWizardNetwork(deps = {}) {
           handleGuestPublicMessage(msg, seq);
         } else if (topic === myHandTopic) {
           handleGuestHandMessage(msg, seq);
+        } else if (topic === emoteTopic) {
+          activeCallbacks.onEmote?.(msg);
         }
       } catch {
         // Ignore malformed messages
@@ -1124,6 +1133,7 @@ export function createWizardNetwork(deps = {}) {
       client.subscribe(publicTopic, { qos: 1 });
     }
     client.subscribe(myHandTopic, { qos: 1 });
+    client.subscribe(topicsForRoom(roomCode).emoteTopic, { qos: 0 });
 
     sendAction('JOIN', { playerName });
     if (isResume) {
@@ -1145,6 +1155,7 @@ export function createWizardNetwork(deps = {}) {
 
     activeCallbacks = {
       onHostAction: options.onHostAction ?? options.onAction,
+      onEmote: options.onEmote,
       onStatusChange: options.onStatusChange,
       onError: options.onError,
     };
@@ -1208,10 +1219,11 @@ export function createWizardNetwork(deps = {}) {
     saveClientIdentity(session);
     attachHostRuntimeHandlers(selectedClient, roomCode, selectedBrokerIndex, seq);
 
-    const { actionTopic } = topicsForRoom(roomCode);
+    const { actionTopic, emoteTopic } = topicsForRoom(roomCode);
     selectedClient.subscribe(actionTopic, { qos: 1 }, (err) => {
       if (err) emitError(err);
     });
+    selectedClient.subscribe(emoteTopic, { qos: 0 });
 
     if (options.initialHostState) {
       publishHostState({
@@ -1238,6 +1250,7 @@ export function createWizardNetwork(deps = {}) {
     activeCallbacks = {
       onPublicState: options.onPublicState,
       onHandState: options.onHandState ?? options.onHand,
+      onEmote: options.onEmote,
       onStatusChange: options.onStatusChange,
       onError: options.onError,
     };
@@ -1383,6 +1396,7 @@ export function createWizardNetwork(deps = {}) {
     activeCallbacks = {
       onPublicState: options.onPublicState,
       onHandState: options.onHandState ?? options.onHand,
+      onEmote: options.onEmote,
       onStatusChange: options.onStatusChange,
       onError: options.onError,
     };
@@ -1472,6 +1486,7 @@ export function createWizardNetwork(deps = {}) {
 
       activeCallbacks = {
         onHostAction: options.onHostAction ?? options.onAction,
+        onEmote: options.onEmote,
         onStatusChange: options.onStatusChange,
         onError: options.onError,
       };
@@ -1506,10 +1521,11 @@ export function createWizardNetwork(deps = {}) {
       };
 
       attachHostRuntimeHandlers(client, roomCode, brokerIndex, seq);
-      const { actionTopic } = topicsForRoom(roomCode);
+      const { actionTopic, emoteTopic } = topicsForRoom(roomCode);
       client.subscribe(actionTopic, { qos: 1 }, (err) => {
         if (err) emitError(err);
       });
+      client.subscribe(emoteTopic, { qos: 0 });
 
       const restoredSnapshot = {
         ...hostSnapshot,
@@ -1535,6 +1551,7 @@ export function createWizardNetwork(deps = {}) {
       activeCallbacks = {
         onPublicState: options.onPublicState,
         onHandState: options.onHandState ?? options.onHand,
+        onEmote: options.onEmote,
         onStatusChange: options.onStatusChange,
         onError: options.onError,
       };
@@ -1674,6 +1691,25 @@ export function createWizardNetwork(deps = {}) {
     return action;
   }
 
+  function sendEmote(text) {
+    if (!activeClient || !session) return null;
+    const cleanText = String(text ?? '').trim().slice(0, 28);
+    if (!cleanText) return null;
+    const payload = {
+      id: generateId('em', rng),
+      playerId: session.playerId,
+      playerName: session.playerName || 'Spieler',
+      text: cleanText,
+      ts: now(),
+    };
+    const { emoteTopic } = topicsForRoom(session.roomCode);
+    activeClient.publish(emoteTopic, JSON.stringify(payload), {
+      qos: 0,
+      retain: false,
+    });
+    return payload;
+  }
+
   function disconnect({ clearIdentity = false, clearHostState: shouldClearHostState = false } = {}) {
     connectionSeq += 1;
     abortPendingProbes();
@@ -1704,6 +1740,7 @@ export function createWizardNetwork(deps = {}) {
     publishHostState,
     publishPublicOnly,
     sendAction,
+    sendEmote,
     checkOfflinePlayers,
     saveHostState,
     loadHostState,

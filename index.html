@@ -8,15 +8,16 @@
     />
     <meta name="theme-color" content="#0b1726" />
     <title>Wizard — Kartenspiel</title>
+    <link rel="icon" type="image/jpeg" href="./assets/logo.jpg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body style="background-image: radial-gradient(circle at 50% 28%, rgba(14, 56, 44, 0.24), rgba(8, 18, 30, 0.58) 84%), url('./assets/table-bg.jpg');">
     <div id="app" class="app-shell">
       <!-- LOBBY SCREEN -->
       <main id="lobby-screen" class="lobby-screen" data-testid="lobby-screen">
         <header class="lobby-header">
           <div class="lobby-brand">
-            <span class="brand-emblem" aria-hidden="true">✦</span>
+            <img src="./assets/logo.jpg" alt="Wizard" class="brand-logo-img" />
             <div>
               <h1 class="brand-title">WIZARD</h1>
               <p class="brand-subtitle">Das Stichspiel der Vorhersagen</p>
@@ -30,6 +31,15 @@
               title="Verbindungsstatus"
               aria-label="Verbindungsstatus: Offline"
             ></span>
+            <button
+              type="button"
+              id="lobby-sfx-btn"
+              class="btn btn-ghost btn-compact btn-icon-only"
+              aria-label="Ton an/aus"
+              title="Ton an/aus"
+            >
+              🔊
+            </button>
             <button
               type="button"
               id="lobby-rules-btn"
@@ -220,6 +230,15 @@
             ></span>
             <button
               type="button"
+              id="sfx-toggle-btn"
+              class="btn btn-ghost btn-compact btn-icon-only"
+              aria-label="Ton an/aus"
+              title="Ton an/aus"
+            >
+              🔊
+            </button>
+            <button
+              type="button"
               id="truth-block-btn"
               data-testid="truth-block-btn"
               class="btn btn-ghost btn-compact"
@@ -275,7 +294,17 @@
 
         <!-- Row 4: Bottom Hand Area -->
         <footer id="hand-area" class="hand-area" data-testid="hand-area">
+          <div id="emote-bar" class="emote-bar" hidden></div>
           <div class="hand-toolbar">
+            <button
+              type="button"
+              id="emote-toggle-btn"
+              class="btn btn-ghost btn-compact btn-icon-only"
+              aria-label="Reaktion senden"
+              title="Reaktion senden"
+            >
+              😊
+            </button>
             <div id="suit-hint" data-testid="suit-hint" class="suit-hint" hidden></div>
             <button
               type="button"

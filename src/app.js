@@ -28,6 +28,21 @@ import {
   hostStateStorageKey,
 } from './network.js';
 import { createWizardUI } from './ui.js';
+import {
+  unlockSfx,
+  playCardSnap,
+  playBidSound,
+  playTrumpChosen,
+  playTrickWon,
+  playRoundSummary,
+  playGameOverFanfare,
+  playEmotePop,
+} from './sfx.js';
+import {
+  burstConfetti,
+  burstMagicSparks,
+  showFloatingEmote,
+} from './effects.js';
 
 export function initWizardApp() {
   const net = createWizardNetwork();
@@ -47,8 +62,98 @@ export function initWizardApp() {
   let offlineCheckTimer = null;
   let statusClearTimer = null;
   let wakeLockSentinel = null;
+  let lastFxKey = '';
+  let lastTrickCount = 0;
+  let lastPhase = null;
+  let lastTrumpSuit = null;
+  let lastBidSum = 0;
 
   const urlParams = parseRoomParams();
+
+  function handleEmoteReceived(msg) {
+    if (!msg || !msg.text) return;
+    playEmotePop();
+    showFloatingEmote(msg.playerName || 'Spieler', msg.text);
+  }
+
+  function triggerGameJuice(state) {
+    if (!state || state.phase === 'LOBBY') {
+      lastFxKey = '';
+      lastTrickCount = 0;
+      lastPhase = state?.phase ?? null;
+      lastTrumpSuit = null;
+      lastBidSum = 0;
+      return;
+    }
+
+    const trick =
+      state.phase === 'TRICK_COMPLETE' && state.lastTrickResult?.cards?.length
+        ? state.lastTrickResult.cards
+        : state.currentTrick ?? [];
+    const bidSum = (state.players ?? []).filter((p) => Number.isInteger(p.bid)).length;
+
+    // Newly played card in trick
+    if (
+      (state.phase === 'PLAYING' || state.phase === 'TRICK_COMPLETE') &&
+      trick.length > lastTrickCount
+    ) {
+      const latestCard = trick[trick.length - 1]?.card;
+      if (latestCard) {
+        playCardSnap(latestCard.type);
+        if (latestCard.type === 'WIZARD') {
+          burstMagicSparks({ count: 20 });
+        }
+      }
+    }
+
+    // Trump chosen after Wizard revealed
+    if (
+      lastPhase === 'CHOOSE_TRUMP' &&
+      state.phase === 'BIDDING' &&
+      state.trumpSuit &&
+      state.trumpSuit !== lastTrumpSuit
+    ) {
+      playTrumpChosen();
+    }
+
+    // New bid placed
+    if (state.phase === 'BIDDING' && bidSum > lastBidSum && lastPhase === 'BIDDING') {
+      playBidSound();
+    }
+
+    // Phase-transition celebrations (once per phase/round/trick key)
+    const fxKey = `${state.gameId}|${state.round}|${state.trickNumber}|${state.phase}`;
+    if (fxKey !== lastFxKey) {
+      if (state.phase === 'TRICK_COMPLETE' && state.lastTrickResult) {
+        const winnerIdx = state.lastTrickResult.winnerIndex;
+        const winner = state.players?.[winnerIdx];
+        const isMe = Boolean(winner && winner.id === localPlayerId);
+        playTrickWon(isMe);
+        if (isMe) {
+          burstConfetti({ count: 22, durationMs: 1200, originY: 42 });
+        }
+      } else if (state.phase === 'ROUND_SUMMARY') {
+        const latestTruth = state.truthBlock?.[state.truthBlock.length - 1];
+        const myEntry = (latestTruth?.entries ?? []).find(
+          (e) => e.playerId === localPlayerId
+        );
+        const hitTarget = myEntry ? myEntry.won === myEntry.bid : false;
+        playRoundSummary(hitTarget);
+        if (hitTarget) {
+          burstConfetti({ count: 36, durationMs: 1600, originY: 36 });
+        }
+      } else if (state.phase === 'GAME_OVER') {
+        playGameOverFanfare();
+        burstConfetti({ count: 60, durationMs: 2200, originY: 28 });
+      }
+      lastFxKey = fxKey;
+    }
+
+    lastTrickCount = trick.length;
+    lastPhase = state.phase;
+    lastTrumpSuit = state.trumpSuit ?? null;
+    lastBidSum = bidSum;
+  }
 
   function clearTimers() {
     if (trickPauseTimer !== null) {
@@ -160,6 +265,7 @@ export function initWizardApp() {
     }
 
     syncWakeLockForPhase(publicState?.phase);
+    triggerGameJuice(publicState);
 
     ui.render({
       publicState,
@@ -446,6 +552,7 @@ export function initWizardApp() {
         hostName: cleanName,
         initialHostState: draftHostInternal,
         onHostAction: handleHostAction,
+        onEmote: handleEmoteReceived,
         onStatusChange: handleNetworkStatus,
         onError: handleNetworkError,
       });
@@ -497,6 +604,7 @@ export function initWizardApp() {
         playerName: cleanName,
         onPublicState: handleGuestPublicState,
         onHandState: handleGuestHandState,
+        onEmote: handleEmoteReceived,
         onStatusChange: handleNetworkStatus,
         onError: handleNetworkError,
       };
@@ -707,9 +815,26 @@ export function initWizardApp() {
       renderApp();
       schedulePostTransitionWork();
     },
-    onChooseTrump: handleLocalChooseTrump,
-    onBid: handleLocalBid,
-    onPlayCard: handleLocalPlayCard,
+    onChooseTrump: (suit) => {
+      unlockSfx();
+      handleLocalChooseTrump(suit);
+    },
+    onBid: (bid) => {
+      unlockSfx();
+      handleLocalBid(bid);
+    },
+    onPlayCard: (cardId) => {
+      unlockSfx();
+      handleLocalPlayCard(cardId);
+    },
+    onSendEmote: (phrase) => {
+      unlockSfx();
+      const sent = net.sendEmote(phrase);
+      if (!sent && publicState) {
+        const me = publicState.players?.find((p) => p.id === localPlayerId);
+        handleEmoteReceived({ playerName: me?.name || 'Du', text: phrase });
+      }
+    },
     onNextRound: () => {
       if (!isHost || !hostInternal?.state) return;
       if (hostInternal.state.phase !== 'ROUND_SUMMARY') return;
@@ -776,6 +901,7 @@ export function initWizardApp() {
           onHostAction: handleHostAction,
           onPublicState: handleGuestPublicState,
           onHandState: handleGuestHandState,
+          onEmote: handleEmoteReceived,
           onStatusChange: handleNetworkStatus,
           onError: handleNetworkError,
         });

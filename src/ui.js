@@ -9,10 +9,26 @@ import {
 import {
   SUIT_META,
   sortHand,
+  getCardDisplayInfo,
   createCardElement,
   createSuitBadgeContent,
   createSuitSvg,
 } from './cards.js';
+import {
+  isSfxMuted,
+  toggleSfxMuted,
+  playSelectCard,
+  unlockSfx,
+} from './sfx.js';
+
+const EMOTE_CHOICES = Object.freeze([
+  '👏 Stark!',
+  '😱 Autsch!',
+  '🤞 Bitte nicht!',
+  '🧙 Magie!',
+  '🤡 Oh nein!',
+  '🔥 Läuft!',
+]);
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -62,10 +78,12 @@ export function createWizardUI(callbacks = {}) {
     startGameBtn: document.getElementById('start-game-btn'),
     leaveRoomBtn: document.getElementById('leave-room-btn'),
     lobbyRulesBtn: document.getElementById('lobby-rules-btn'),
+    lobbySfxBtn: document.getElementById('lobby-sfx-btn'),
 
     roundIndicator: document.getElementById('round-indicator'),
     trumpBadge: document.getElementById('trump-badge'),
     trumpBadgeContent: document.getElementById('trump-badge-content'),
+    sfxToggleBtn: document.getElementById('sfx-toggle-btn'),
     truthBlockBtn: document.getElementById('truth-block-btn'),
     rulesBtn: document.getElementById('rules-btn'),
     shareBtn: document.getElementById('share-btn'),
@@ -78,6 +96,8 @@ export function createWizardUI(callbacks = {}) {
     biddingPanel: document.getElementById('bidding-panel'),
     roundSummaryPanel: document.getElementById('round-summary-panel'),
     gameOverPanel: document.getElementById('game-over-panel'),
+    emoteBar: document.getElementById('emote-bar'),
+    emoteToggleBtn: document.getElementById('emote-toggle-btn'),
     suitHint: document.getElementById('suit-hint'),
     playCardBtn: document.getElementById('play-card-btn'),
     handCards: document.getElementById('hand-cards'),
@@ -388,11 +408,15 @@ export function createWizardUI(callbacks = {}) {
       top.appendChild(badges);
 
       const stats = el('div', 'player-chip-stats');
-      const bidText = p.bid === null || p.bid === undefined ? '–' : String(p.bid);
+      const hasBid = p.bid !== null && p.bid !== undefined;
+      const bidText = hasBid ? String(p.bid) : '–';
+      const won = p.tricksWon ?? 0;
+      const isHit = hasBid && won === p.bid;
+      const isBust = hasBid && won > p.bid;
       const tricksBadge = el(
         'span',
-        `player-stat-tricks ${p.bid !== null && p.bid !== undefined && (p.tricksWon ?? 0) === p.bid ? 'is-hit' : ''}`,
-        `${p.tricksWon ?? 0}/${bidText}`
+        `player-stat-tricks ${isHit ? 'is-hit' : ''} ${isBust ? 'is-bust' : ''}`,
+        `${won}/${bidText}${isHit && publicState.phase !== 'BIDDING' ? ' ✓' : ''}`
       );
       tricksBadge.title = 'Gewonnene Stiche / Ansage';
       const scoreBadge = el(
@@ -536,6 +560,38 @@ export function createWizardUI(callbacks = {}) {
         leadPill.appendChild(el('span', 'trump-preview-text', 'Freie Wahl'));
       }
       infoRow.appendChild(leadPill);
+    }
+
+    // Ansagen-Spannungsbarometer during PLAYING / TRICK_COMPLETE
+    if (
+      (publicState.phase === 'PLAYING' ||
+        publicState.phase === 'TRICK_COMPLETE' ||
+        publicState.phase === 'BIDDING') &&
+      players.some((p) => p.bid !== null && p.bid !== undefined)
+    ) {
+      const totalBids = players.reduce((acc, p) => acc + (Number.isInteger(p.bid) ? p.bid : 0), 0);
+      const allBid = players.every((p) => Number.isInteger(p.bid));
+      const diff = totalBids - publicState.round;
+      const moodClass = allBid
+        ? diff === 0
+          ? 'is-exact'
+          : diff > 0
+            ? 'is-over'
+            : 'is-under'
+        : '';
+      const moodLabel = allBid
+        ? diff === 0
+          ? 'Genau'
+          : diff > 0
+            ? `+${diff} zu hoch`
+            : `${diff} frei`
+        : 'bisher';
+      const bidSumPill = el('div', `bid-sum-pill ${moodClass}`);
+      bidSumPill.appendChild(el('span', 'field-label', 'Ansagen'));
+      bidSumPill.appendChild(
+        el('span', 'trump-preview-text', `${totalBids}/${publicState.round} · ${moodLabel}`)
+      );
+      infoRow.appendChild(bidSumPill);
     }
 
     if (infoRow.childNodes.length > 0) {
@@ -785,17 +841,27 @@ export function createWizardUI(callbacks = {}) {
         )
       );
 
-      // Ranked list
+      // Ranked list with medals
       const ranking = players
         .slice()
         .sort((a, b) => (b.totalScore ?? 0) - (a.totalScore ?? 0));
       const rankWrap = el('div', 'summary-table-wrap');
-      const rankTable = el('table', 'summary-table');
+      const rankTable = el('table', 'summary-table podium-table');
       const rtBody = document.createElement('tbody');
+      const medals = ['🥇', '🥈', '🥉'];
+      let prevScore = null;
+      let displayRank = 0;
       ranking.forEach((p, idx) => {
+        const sc = p.totalScore ?? 0;
+        if (sc !== prevScore) {
+          displayRank = idx;
+          prevScore = sc;
+        }
+        const medal = medals[displayRank] ?? `${displayRank + 1}.`;
         const tr = document.createElement('tr');
-        tr.appendChild(el('td', '', `${idx + 1}. ${p.name}`));
-        tr.appendChild(el('td', '', `${p.totalScore ?? 0} Pkt`));
+        if (displayRank === 0) tr.className = 'podium-row-gold';
+        tr.appendChild(el('td', '', `${medal} ${p.name}`));
+        tr.appendChild(el('td', 'podium-score-cell', `${sc} Pkt`));
         rtBody.appendChild(tr);
       });
       rankTable.appendChild(rtBody);
@@ -874,6 +940,15 @@ export function createWizardUI(callbacks = {}) {
     }
 
     dom.playCardBtn.disabled = !isMyPlayTurn || !selectedCardId;
+    if (isMyPlayTurn && selectedCardId) {
+      const selCard = sorted.find((c) => c.id === selectedCardId);
+      const selInfo = selCard ? getCardDisplayInfo(selCard) : null;
+      dom.playCardBtn.textContent = selInfo
+        ? `${selInfo.title} spielen`
+        : 'Ausspielen';
+    } else {
+      dom.playCardBtn.textContent = 'Ausspielen';
+    }
 
     const prevScrollLeft = dom.handCards.scrollLeft;
     const handRenderKey = `${getHandSignature(sorted, publicState.trumpSuit)}|turn:${isMyPlayTurn}|sel:${selectedCardId ?? ''}|legal:${[...legalIdSet].join(',')}`;
@@ -901,6 +976,7 @@ export function createWizardUI(callbacks = {}) {
               callbacks.onPlayCard?.(cardId);
             } else {
               selectedCardId = cardId;
+              playSelectCard();
               renderHand(latestView);
             }
           },
@@ -984,6 +1060,45 @@ export function createWizardUI(callbacks = {}) {
     const cardId = selectedCardId;
     selectedCardId = null;
     callbacks.onPlayCard?.(cardId);
+  });
+
+  function syncSfxButtons() {
+    const icon = isSfxMuted() ? '🔇' : '🔊';
+    const label = isSfxMuted() ? 'Ton einschalten' : 'Ton ausschalten';
+    for (const btn of [dom.sfxToggleBtn, dom.lobbySfxBtn]) {
+      if (!btn) continue;
+      btn.textContent = icon;
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+  }
+
+  function handleSfxToggle() {
+    unlockSfx();
+    toggleSfxMuted();
+    syncSfxButtons();
+  }
+
+  syncSfxButtons();
+  dom.sfxToggleBtn?.addEventListener('click', handleSfxToggle);
+  dom.lobbySfxBtn?.addEventListener('click', handleSfxToggle);
+
+  if (dom.emoteBar) {
+    for (const phrase of EMOTE_CHOICES) {
+      const chip = el('button', 'emote-chip', phrase);
+      chip.type = 'button';
+      chip.addEventListener('click', () => {
+        unlockSfx();
+        dom.emoteBar.hidden = true;
+        callbacks.onSendEmote?.(phrase);
+      });
+      dom.emoteBar.appendChild(chip);
+    }
+  }
+
+  dom.emoteToggleBtn?.addEventListener('click', () => {
+    if (!dom.emoteBar) return;
+    dom.emoteBar.hidden = !dom.emoteBar.hidden;
   });
 
   dom.truthBlockBtn.addEventListener('click', () => openModal('truth'));

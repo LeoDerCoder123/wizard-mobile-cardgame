@@ -293,6 +293,19 @@ export function sortHand(hand, trumpSuit = null) {
   });
 }
 
+const CARD_ART_MAP = Object.freeze({
+  blue: './assets/card-blue.jpg',
+  green: './assets/card-green.jpg',
+  red: './assets/card-red.jpg',
+  yellow: './assets/card-yellow.jpg',
+  WIZARD: './assets/card-wizard.jpg',
+  JESTER: './assets/card-jester.jpg',
+});
+
+export function getCardArtUrl(suitKey) {
+  return CARD_ART_MAP[suitKey] ?? null;
+}
+
 export function createCardElement(
   card,
   {
@@ -339,6 +352,26 @@ export function createCardElement(
     el.setAttribute('aria-disabled', 'true');
   }
 
+  // Full-bleed painted fantasy illustration backdrop
+  const artUrl = getCardArtUrl(info.suitKey);
+  if (artUrl) {
+    const artLayer = document.createElement('span');
+    artLayer.className = 'card-art-layer';
+    artLayer.style.backgroundImage = `url('${artUrl}')`;
+    artLayer.setAttribute('aria-hidden', 'true');
+    el.appendChild(artLayer);
+
+    const scrimLayer = document.createElement('span');
+    scrimLayer.className = 'card-art-scrim';
+    scrimLayer.setAttribute('aria-hidden', 'true');
+    el.appendChild(scrimLayer);
+  }
+
+  const frameLayer = document.createElement('span');
+  frameLayer.className = 'card-inner-frame';
+  frameLayer.setAttribute('aria-hidden', 'true');
+  el.appendChild(frameLayer);
+
   // Top-left corner index + suit letter for colorblind clarity
   const topCorner = document.createElement('span');
   topCorner.className = 'card-corner card-corner-top';
@@ -357,10 +390,12 @@ export function createCardElement(
     topCorner.appendChild(suitBadge);
   }
 
-  // Center SVG emblem
+  // Center emblem (subtle icon badge over the painting for colorblind clarity)
   const center = document.createElement('span');
   center.className = 'card-center';
-  center.appendChild(createSuitSvg(info.suitKey, 'card-svg-icon'));
+  if (card.type === CARD_TYPES.NUMBER) {
+    center.appendChild(createSuitSvg(info.suitKey, 'card-svg-icon card-svg-subtle'));
+  }
 
   const labelEl = document.createElement('span');
   labelEl.className = 'card-type-label';
