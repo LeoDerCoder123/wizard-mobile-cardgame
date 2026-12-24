@@ -1,0 +1,915 @@
+import {
+  SUITS,
+  CARD_TYPES,
+  determineLeadSuit,
+  getLegalCards,
+  determineTrickWinner,
+  getForbiddenBid,
+} from './engine.js';
+import {
+  SUIT_META,
+  sortHand,
+  createCardElement,
+  createSuitBadgeContent,
+  createSuitSvg,
+} from './cards.js';
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) {
+    node.textContent = String(text);
+  }
+  return node;
+}
+
+function formatDurationLabel(mode) {
+  if (mode === 'short5') return 'Kurzpartie (5 Runden)';
+  if (mode === 'short10') return 'Kurzpartie (10 Runden)';
+  return 'Original (alle Runden)';
+}
+
+function formatSignedPoints(pts) {
+  if (pts > 0) return `+${pts}`;
+  return String(pts);
+}
+
+export function createWizardUI(callbacks = {}) {
+  const dom = {
+    lobbyScreen: document.getElementById('lobby-screen'),
+    tableScreen: document.getElementById('table-screen'),
+    lobbyConnLed: document.getElementById('lobby-connection-led'),
+    tableConnLed: document.getElementById('connection-led'),
+    lobbyError: document.getElementById('lobby-error'),
+    lobbyStatus: document.getElementById('lobby-status'),
+    lobbyConnectPanel: document.getElementById('lobby-connect-panel'),
+    lobbyRoomPanel: document.getElementById('lobby-room-panel'),
+    nameInput: document.getElementById('name-input'),
+    createRoomBtn: document.getElementById('create-room-btn'),
+    joinCodeInput: document.getElementById('join-code-input'),
+    joinCodeBtn: document.getElementById('join-code-btn'),
+    roomCodeDisplay: document.getElementById('room-code-display'),
+    copyLinkBtn: document.getElementById('copy-link-btn'),
+    lobbyShareBtn: document.getElementById('lobby-share-btn'),
+    lobbyPlayerCount: document.getElementById('lobby-player-count'),
+    lobbyPlayerList: document.getElementById('lobby-player-list'),
+    addBotBtn: document.getElementById('add-bot-btn'),
+    hostSettingsCard: document.getElementById('host-settings-card'),
+    durationSelect: document.getElementById('duration-select'),
+    plusMinusToggle: document.getElementById('plus-minus-toggle'),
+    guestWaitCard: document.getElementById('guest-wait-card'),
+    guestSettingsSummary: document.getElementById('guest-settings-summary'),
+    startGameBtn: document.getElementById('start-game-btn'),
+    leaveRoomBtn: document.getElementById('leave-room-btn'),
+    lobbyRulesBtn: document.getElementById('lobby-rules-btn'),
+
+    roundIndicator: document.getElementById('round-indicator'),
+    trumpBadgeContent: document.getElementById('trump-badge-content'),
+    truthBlockBtn: document.getElementById('truth-block-btn'),
+    rulesBtn: document.getElementById('rules-btn'),
+    shareBtn: document.getElementById('share-btn'),
+    playersBar: document.getElementById('players-bar'),
+    tableError: document.getElementById('table-error'),
+    trickBanner: document.getElementById('trick-banner'),
+    centerStatus: document.getElementById('center-status'),
+    trickCards: document.getElementById('trick-cards'),
+    chooseTrumpPanel: document.getElementById('choose-trump-panel'),
+    biddingPanel: document.getElementById('bidding-panel'),
+    roundSummaryPanel: document.getElementById('round-summary-panel'),
+    gameOverPanel: document.getElementById('game-over-panel'),
+    suitHint: document.getElementById('suit-hint'),
+    playCardBtn: document.getElementById('play-card-btn'),
+    handCards: document.getElementById('hand-cards'),
+
+    modalBackdrop: document.getElementById('modal-backdrop'),
+    modalTitle: document.getElementById('modal-title'),
+    modalBody: document.getElementById('modal-body'),
+    modalCloseBtn: document.getElementById('modal-close-btn'),
+  };
+
+  let selectedCardId = null;
+  let activeModal = null; // 'truth' | 'rules' | 'share' | null
+  let latestView = {
+    publicState: null,
+    localHand: [],
+    localPlayerId: null,
+    isHost: false,
+    connectionStatus: 'offline',
+    shareUrl: '',
+    errorMessage: '',
+    statusMessage: '',
+    busy: false,
+  };
+
+  function getHandSignature(hand, trumpSuit) {
+    if (!Array.isArray(hand)) return '';
+    return `${trumpSuit ?? 'none'}|${hand.map((c) => c.id).join(',')}`;
+  }
+
+  let lastHandRenderKey = '';
+
+  function openModal(type) {
+    activeModal = type;
+    renderModal();
+  }
+
+  function closeModal() {
+    activeModal = null;
+    dom.modalBackdrop.hidden = true;
+    dom.modalBody.replaceChildren();
+  }
+
+  function renderModal() {
+    if (!activeModal) {
+      dom.modalBackdrop.hidden = true;
+      return;
+    }
+
+    dom.modalBody.replaceChildren();
+    dom.modalBackdrop.hidden = false;
+
+    if (activeModal === 'truth') {
+      dom.modalTitle.textContent = 'Block der Wahrheit';
+      const state = latestView.publicState;
+      const players = state?.players ?? [];
+      const truthBlock = state?.truthBlock ?? [];
+
+      if (truthBlock.length === 0) {
+        dom.modalBody.appendChild(
+          el('p', 'muted-text', 'Noch keine abgeschlossene Runde vorhanden.')
+        );
+        return;
+      }
+
+      const wrap = el('div', 'summary-table-wrap');
+      const table = buildTruthTable(players, truthBlock);
+      wrap.appendChild(table);
+      dom.modalBody.appendChild(wrap);
+    } else if (activeModal === 'rules') {
+      dom.modalTitle.textContent = 'Wizard — Kurzregeln';
+      const list = el('ul', 'rules-list');
+      const items = [
+        '60 Karten: 4 Farben (Menschen/Blau, Elfen/Grün, Zwerge/Rot, Riesen/Gelb) mit Werten 1–13, plus 4 Zauberer (Z) und 4 Narren (N).',
+        'In Runde r erhält jeder r Karten. Die oberste Restkarte bestimmt Trumpf (Zahl = Farbe, Narr = kein Trumpf, Zauberer = Geber wählt Farbe).',
+        'Ansage: Beginnend links vom Geber sagt jeder 0..r Stiche an. Bei aktivem „Plus/Minus Eins“ darf der Geber nicht die Zahl ansagen, mit der die Summe genau r ergibt.',
+        'Bedienpflicht: Die erste Nicht-Narr-Karte bestimmt die Bedienfarbe (bei Zauberer zuerst keine Bedienpflicht). Hast du diese Farbe, musst du bedienen — außer du spielst einen Zauberer (Z) oder Narren (N).',
+        'Stichgewinn: 1. Erster Zauberer, sonst 2. höchster Trumpf, sonst 3. höchste Bedienfarbe, sonst 4. erster Narr.',
+        'Punkte: Exakte Ansage = +20 plus 10 pro Stich. Abweichung = -10 pro Stich Differenz.',
+      ];
+      for (const text of items) {
+        list.appendChild(el('li', '', text));
+      }
+      dom.modalBody.appendChild(list);
+    } else if (activeModal === 'share') {
+      dom.modalTitle.textContent = 'Freunde einladen';
+      const code = latestView.publicState?.roomCode ?? '';
+      const url = latestView.shareUrl ?? '';
+
+      const codeBox = el('div', 'lobby-card');
+      codeBox.appendChild(el('span', 'field-label', 'Raumcode'));
+      codeBox.appendChild(el('div', 'room-code-value', code));
+      dom.modalBody.appendChild(codeBox);
+
+      const urlGroup = el('div', 'field-group');
+      urlGroup.appendChild(el('label', 'field-label', 'Direkt-Link'));
+      const urlInput = document.createElement('input');
+      urlInput.type = 'text';
+      urlInput.readOnly = true;
+      urlInput.className = 'text-input';
+      urlInput.value = url;
+      urlInput.addEventListener('focus', () => urlInput.select());
+      urlGroup.appendChild(urlInput);
+      dom.modalBody.appendChild(urlGroup);
+
+      const copyBtn = el('button', 'btn btn-primary btn-block', 'Link kopieren');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', () => {
+        callbacks.onCopyLink?.();
+      });
+      dom.modalBody.appendChild(copyBtn);
+    }
+  }
+
+  function buildTruthTable(players, truthBlock) {
+    const table = el('table', 'truth-table');
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    headRow.appendChild(el('th', '', 'Rd'));
+    for (const p of players) {
+      headRow.appendChild(el('th', '', p.name));
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const row of truthBlock) {
+      const tr = document.createElement('tr');
+      tr.appendChild(el('td', '', String(row.round)));
+      for (const p of players) {
+        const entry = (row.entries ?? []).find((e) => e.playerId === p.id);
+        const td = document.createElement('td');
+        if (!entry) {
+          td.textContent = '–';
+        } else {
+          const top = el('div', '', `${entry.won}/${entry.bid}`);
+          const bottom = el(
+            'div',
+            entry.roundPoints >= 0 ? 'points-pos' : 'points-neg',
+            `${entry.totalScore} (${formatSignedPoints(entry.roundPoints)})`
+          );
+          td.appendChild(top);
+          td.appendChild(bottom);
+        }
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    return table;
+  }
+
+  function updateConnectionLed(status) {
+    const normalized =
+      status === 'connected'
+        ? 'connected'
+        : status === 'reconnecting' || status === 'connecting'
+          ? 'reconnecting'
+          : 'offline';
+    const labelMap = {
+      connected: 'Verbunden',
+      reconnecting: status === 'connecting' ? 'Verbinde…' : 'Verbinde neu…',
+      offline: 'Offline',
+    };
+    for (const led of [dom.lobbyConnLed, dom.tableConnLed]) {
+      if (!led) continue;
+      led.dataset.status = normalized;
+      led.setAttribute('aria-label', `Verbindungsstatus: ${labelMap[normalized]}`);
+      led.title = labelMap[normalized];
+    }
+  }
+
+  function renderLobby(view) {
+    const { publicState, localPlayerId, isHost, errorMessage, statusMessage, busy } =
+      view;
+
+    dom.lobbyScreen.hidden = false;
+    dom.tableScreen.hidden = true;
+
+    if (errorMessage) {
+      dom.lobbyError.textContent = errorMessage;
+      dom.lobbyError.hidden = false;
+    } else {
+      dom.lobbyError.hidden = true;
+    }
+
+    if (statusMessage) {
+      dom.lobbyStatus.textContent = statusMessage;
+      dom.lobbyStatus.hidden = false;
+    } else {
+      dom.lobbyStatus.hidden = true;
+    }
+
+    const inRoom = Boolean(publicState && publicState.roomCode);
+    dom.lobbyConnectPanel.hidden = inRoom;
+    dom.lobbyRoomPanel.hidden = !inRoom;
+
+    dom.createRoomBtn.disabled = busy;
+    dom.joinCodeBtn.disabled = busy;
+
+    if (!inRoom) {
+      return;
+    }
+
+    dom.roomCodeDisplay.textContent = publicState.roomCode;
+    const players = publicState.players ?? [];
+    dom.lobbyPlayerCount.textContent = String(players.length);
+
+    dom.lobbyPlayerList.replaceChildren();
+    for (const p of players) {
+      const li = el('li', 'lobby-player-item');
+      const info = el('div', 'lobby-player-info');
+      const dot = el(
+        'span',
+        `mini-conn-dot ${p.connected === false ? 'is-offline' : ''}`
+      );
+      info.appendChild(dot);
+      info.appendChild(el('span', 'lobby-player-name', p.name));
+
+      if (p.isHost) {
+        info.appendChild(el('span', 'tag-pill tag-host', 'Host'));
+      }
+      if (p.isBot) {
+        info.appendChild(el('span', 'tag-pill tag-bot', 'KI-Bot'));
+      }
+      if (p.id === localPlayerId) {
+        info.appendChild(el('span', 'tag-pill', 'Du'));
+      }
+
+      li.appendChild(info);
+
+      if (isHost && p.isBot) {
+        const rmBtn = el('button', 'btn btn-danger btn-sm', 'Entfernen');
+        rmBtn.type = 'button';
+        rmBtn.dataset.testid = `remove-bot-btn-${p.id}`;
+        rmBtn.addEventListener('click', () => callbacks.onRemoveBot?.(p.id));
+        li.appendChild(rmBtn);
+      }
+
+      dom.lobbyPlayerList.appendChild(li);
+    }
+
+    dom.addBotBtn.hidden = !isHost;
+    dom.addBotBtn.disabled = players.length >= 6;
+
+    dom.hostSettingsCard.hidden = !isHost;
+    dom.guestWaitCard.hidden = isHost;
+
+    if (isHost) {
+      dom.durationSelect.value = publicState.settings?.durationMode ?? 'original';
+      dom.plusMinusToggle.checked = Boolean(publicState.settings?.plusMinusOne);
+    } else {
+      const dur = formatDurationLabel(publicState.settings?.durationMode);
+      const pm = publicState.settings?.plusMinusOne ? 'AN' : 'AUS';
+      dom.guestSettingsSummary.textContent = `Dauer: ${dur} · Plus/Minus Eins: ${pm}`;
+    }
+
+    dom.startGameBtn.hidden = !isHost;
+    dom.startGameBtn.disabled = players.length < 3 || players.length > 6;
+  }
+
+  function renderTopBar(publicState) {
+    dom.roundIndicator.textContent = `Rd ${publicState.round}/${publicState.maxRounds}`;
+    dom.trumpBadgeContent.replaceChildren(
+      createSuitBadgeContent(publicState.trumpSuit)
+    );
+  }
+
+  function renderPlayersBar(publicState, localPlayerId) {
+    dom.playersBar.replaceChildren();
+    const players = publicState.players ?? [];
+
+    for (let i = 0; i < players.length; i += 1) {
+      const p = players[i];
+      const isActive =
+        publicState.currentTurnIndex === i &&
+        (publicState.phase === 'CHOOSE_TRUMP' ||
+          publicState.phase === 'BIDDING' ||
+          publicState.phase === 'PLAYING');
+      const isMe = p.id === localPlayerId;
+
+      const chip = el(
+        'div',
+        `player-chip ${isActive ? 'is-active' : ''} ${isMe ? 'is-me' : ''}`
+      );
+      chip.dataset.testid = `player-seat-${i}`;
+
+      const top = el('div', 'player-chip-top');
+      top.appendChild(
+        el('span', 'player-chip-name', isMe ? `${p.name} (Du)` : p.name)
+      );
+
+      const badges = el('span', 'player-chip-badges');
+      if (i === publicState.dealerIndex) {
+        const dBadge = el('span', 'dealer-badge', 'D');
+        dBadge.title = 'Geber';
+        badges.appendChild(dBadge);
+      }
+      const connDot = el(
+        'span',
+        `mini-conn-dot ${p.connected === false ? 'is-offline' : ''}`
+      );
+      badges.appendChild(connDot);
+      top.appendChild(badges);
+
+      const stats = el('div', 'player-chip-stats');
+      const bidText = p.bid === null || p.bid === undefined ? '–' : String(p.bid);
+      stats.appendChild(el('span', '', `Stiche: ${p.tricksWon ?? 0}/${bidText}`));
+      stats.appendChild(el('span', '', `${p.totalScore ?? 0} Pkt`));
+
+      chip.appendChild(top);
+      chip.appendChild(stats);
+      dom.playersBar.appendChild(chip);
+    }
+  }
+
+  function renderCenterTable(view) {
+    const { publicState, localPlayerId, isHost, errorMessage } = view;
+    const players = publicState.players ?? [];
+    const localPlayerIndex = players.findIndex((p) => p.id === localPlayerId);
+
+    if (errorMessage) {
+      dom.tableError.textContent = errorMessage;
+      dom.tableError.hidden = false;
+    } else {
+      dom.tableError.hidden = true;
+    }
+
+    // 1. TRICK_COMPLETE banner strictly from publicState.phase === 'TRICK_COMPLETE'
+    if (publicState.phase === 'TRICK_COMPLETE' && publicState.lastTrickResult) {
+      const winnerIdx = publicState.lastTrickResult.winnerIndex;
+      const winnerName = players[winnerIdx]?.name ?? 'Spieler';
+      dom.trickBanner.textContent = `${winnerName} gewinnt den Stich!`;
+      dom.trickBanner.hidden = false;
+    } else {
+      dom.trickBanner.hidden = true;
+      dom.trickBanner.textContent = '';
+    }
+
+    // 2. Center status prompt + revealed trump card reminder
+    dom.centerStatus.replaceChildren();
+    if (publicState.trumpCard) {
+      const preview = el('div', 'trump-preview-wrap');
+      preview.appendChild(el('span', 'field-label', 'Aufgedeckt:'));
+      if (publicState.trumpCard.type === CARD_TYPES.WIZARD) {
+        preview.appendChild(createSuitSvg('WIZARD', 'badge-svg-icon'));
+        preview.appendChild(el('span', '', 'Zauberer'));
+      } else if (publicState.trumpCard.type === CARD_TYPES.JESTER) {
+        preview.appendChild(createSuitSvg('JESTER', 'badge-svg-icon'));
+        preview.appendChild(el('span', '', 'Narr'));
+      } else {
+        preview.appendChild(
+          createSuitBadgeContent(publicState.trumpCard.suit)
+        );
+        preview.appendChild(el('span', '', String(publicState.trumpCard.value)));
+      }
+      dom.centerStatus.appendChild(preview);
+    }
+
+    const activePlayer =
+      Number.isInteger(publicState.currentTurnIndex) &&
+      players[publicState.currentTurnIndex];
+
+    let promptText = '';
+    if (publicState.phase === 'CHOOSE_TRUMP') {
+      const dealerName = players[publicState.dealerIndex]?.name ?? 'Geber';
+      promptText =
+        localPlayerIndex === publicState.dealerIndex
+          ? 'Du bist Geber — wähle die Trumpffarbe!'
+          : `${dealerName} wählt die Trumpffarbe …`;
+    } else if (publicState.phase === 'BIDDING') {
+      promptText = activePlayer
+        ? activePlayer.id === localPlayerId
+          ? 'Du bist dran: Sage deine Stiche an!'
+          : `${activePlayer.name} sagt an …`
+        : 'Ansagephase';
+    } else if (publicState.phase === 'PLAYING') {
+      const trickText = `Stich ${publicState.trickNumber}/${publicState.round}`;
+      promptText = activePlayer
+        ? activePlayer.id === localPlayerId
+          ? `${trickText} · Du bist am Zug`
+          : `${trickText} · ${activePlayer.name} spielt …`
+        : trickText;
+    } else if (publicState.phase === 'TRICK_COMPLETE') {
+      promptText = `Stich ${publicState.trickNumber}/${publicState.round} beendet`;
+    } else if (publicState.phase === 'ROUND_SUMMARY') {
+      promptText = `Runde ${publicState.round} beendet`;
+    } else if (publicState.phase === 'GAME_OVER') {
+      promptText = 'Spiel beendet!';
+    }
+
+    if (promptText) {
+      dom.centerStatus.appendChild(el('span', '', promptText));
+    }
+
+    // 3. Trick Cards
+    dom.trickCards.replaceChildren();
+    const trickToRender =
+      publicState.phase === 'TRICK_COMPLETE' &&
+      publicState.lastTrickResult?.cards?.length
+        ? publicState.lastTrickResult.cards
+        : publicState.currentTrick ?? [];
+
+    let leadingTrickPosition = -1;
+    if (trickToRender.length > 0) {
+      try {
+        const currentLead = determineTrickWinner(
+          trickToRender,
+          publicState.trumpSuit
+        );
+        leadingTrickPosition = currentLead.index;
+      } catch {
+        leadingTrickPosition = -1;
+      }
+    }
+
+    trickToRender.forEach((entry, idx) => {
+      const slot = el('div', 'trick-slot');
+      const isWinner = idx === leadingTrickPosition;
+      const cardEl = createCardElement(entry.card, {
+        trumpSuit: publicState.trumpSuit,
+        interactive: false,
+        compact: true,
+        isWinning: isWinner,
+      });
+      const pName = players[entry.playerIndex]?.name ?? 'Spieler';
+      const nameLabel = el(
+        'span',
+        `trick-slot-player ${isWinner ? 'is-winner' : ''}`,
+        isWinner ? `★ ${pName}` : pName
+      );
+      slot.appendChild(cardEl);
+      slot.appendChild(nameLabel);
+      dom.trickCards.appendChild(slot);
+    });
+
+    // 4. Phase Mid-Panels inside Row 3
+    dom.chooseTrumpPanel.hidden = true;
+    dom.biddingPanel.hidden = true;
+    dom.roundSummaryPanel.hidden = true;
+    dom.gameOverPanel.hidden = true;
+
+    if (publicState.phase === 'CHOOSE_TRUMP') {
+      dom.chooseTrumpPanel.hidden = false;
+      dom.chooseTrumpPanel.replaceChildren();
+      if (localPlayerIndex === publicState.dealerIndex) {
+        dom.chooseTrumpPanel.appendChild(
+          el('h3', 'mid-panel-title', 'Trumpffarbe wählen')
+        );
+        dom.chooseTrumpPanel.appendChild(
+          el(
+            'p',
+            'mid-panel-subtitle',
+            'Ein Zauberer wurde aufgedeckt. Wähle genau eine Farbe:'
+          )
+        );
+        const grid = el('div', 'trump-choice-grid');
+        for (const suit of SUITS) {
+          const meta = SUIT_META[suit];
+          const btn = el(
+            'button',
+            `btn trump-choice-btn trump-choice-${suit}`
+          );
+          btn.type = 'button';
+          btn.dataset.testid = `choose-trump-${suit}`;
+          btn.appendChild(createSuitSvg(suit, 'badge-svg-icon'));
+          btn.appendChild(el('span', '', meta.label));
+          btn.addEventListener('click', () => callbacks.onChooseTrump?.(suit));
+          grid.appendChild(btn);
+        }
+        dom.chooseTrumpPanel.appendChild(grid);
+      } else {
+        const dealerName = players[publicState.dealerIndex]?.name ?? 'Geber';
+        dom.chooseTrumpPanel.appendChild(
+          el('p', 'mid-panel-subtitle', `${dealerName} wählt eine Trumpffarbe …`)
+        );
+      }
+    } else if (publicState.phase === 'BIDDING') {
+      dom.biddingPanel.hidden = false;
+      dom.biddingPanel.replaceChildren();
+      const isMyBid = localPlayerIndex === publicState.currentTurnIndex;
+      if (isMyBid) {
+        dom.biddingPanel.appendChild(
+          el('h3', 'mid-panel-title', 'Wie viele Stiche machst du?')
+        );
+
+        const bids = players.map((p) => p.bid);
+        const forbidden = getForbiddenBid(
+          publicState.round,
+          bids,
+          localPlayerIndex,
+          publicState.dealerIndex,
+          players.length,
+          Boolean(publicState.settings?.plusMinusOne)
+        );
+
+        if (forbidden !== null) {
+          dom.biddingPanel.appendChild(
+            el(
+              'p',
+              'mid-panel-subtitle',
+              `Plus/Minus Eins aktiv: ${forbidden} ist für dich als Geber gesperrt.`
+            )
+          );
+        }
+
+        const grid = el('div', 'bid-grid');
+        for (let n = 0; n <= publicState.round; n += 1) {
+          const isForbidden = forbidden !== null && n === forbidden;
+          const btn = el('button', 'bid-pill', String(n));
+          btn.type = 'button';
+          btn.dataset.testid = `bid-btn-${n}`;
+          btn.dataset.forbidden = isForbidden ? 'true' : 'false';
+          btn.disabled = isForbidden;
+          if (isForbidden) {
+            btn.setAttribute('aria-disabled', 'true');
+            btn.title = 'Verboten durch Plus/Minus Eins';
+          } else {
+            btn.addEventListener('click', () => callbacks.onBid?.(n));
+          }
+          grid.appendChild(btn);
+        }
+        dom.biddingPanel.appendChild(grid);
+      } else {
+        const bidderName = activePlayer?.name ?? 'Mitspieler';
+        dom.biddingPanel.appendChild(
+          el('p', 'mid-panel-subtitle', `Warte auf Ansage von ${bidderName} …`)
+        );
+      }
+    } else if (publicState.phase === 'ROUND_SUMMARY') {
+      dom.roundSummaryPanel.hidden = false;
+      dom.roundSummaryPanel.replaceChildren();
+      dom.roundSummaryPanel.appendChild(
+        el(
+          'h3',
+          'mid-panel-title',
+          `Auswertung Runde ${publicState.round}/${publicState.maxRounds}`
+        )
+      );
+
+      const latestTruth =
+        publicState.truthBlock?.[publicState.truthBlock.length - 1];
+      const wrap = el('div', 'summary-table-wrap');
+      const table = el('table', 'summary-table');
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      for (const h of ['Spieler', 'Ans.', 'Stiche', 'Runde', 'Gesamt']) {
+        htr.appendChild(el('th', '', h));
+      }
+      thead.appendChild(htr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      for (const p of players) {
+        const entry = (latestTruth?.entries ?? []).find((e) => e.playerId === p.id);
+        const tr = document.createElement('tr');
+        tr.appendChild(el('td', '', p.name));
+        tr.appendChild(el('td', '', String(entry?.bid ?? p.bid ?? 0)));
+        tr.appendChild(el('td', '', String(entry?.won ?? p.tricksWon ?? 0)));
+        const pts = entry?.roundPoints ?? 0;
+        tr.appendChild(
+          el(
+            'td',
+            pts >= 0 ? 'points-pos' : 'points-neg',
+            formatSignedPoints(pts)
+          )
+        );
+        tr.appendChild(
+          el('td', '', String(entry?.totalScore ?? p.totalScore ?? 0))
+        );
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      dom.roundSummaryPanel.appendChild(wrap);
+
+      if (isHost) {
+        const nextBtn = el(
+          'button',
+          'btn btn-primary btn-block',
+          'Nächste Runde'
+        );
+        nextBtn.type = 'button';
+        nextBtn.dataset.testid = 'next-round-btn';
+        nextBtn.addEventListener('click', () => callbacks.onNextRound?.());
+        dom.roundSummaryPanel.appendChild(nextBtn);
+      } else {
+        dom.roundSummaryPanel.appendChild(
+          el('p', 'mid-panel-subtitle', 'Warte darauf, dass der Host fortfährt …')
+        );
+      }
+    } else if (publicState.phase === 'GAME_OVER') {
+      dom.gameOverPanel.hidden = false;
+      dom.gameOverPanel.replaceChildren();
+      dom.gameOverPanel.appendChild(el('h3', 'mid-panel-title', 'Endergebnis'));
+
+      const winners = publicState.winners ?? [];
+      const winnerNames = winners.map((w) => w.name).join(' & ');
+      const topScore = winners[0]?.totalScore ?? 0;
+      dom.gameOverPanel.appendChild(
+        el(
+          'div',
+          'podium-banner',
+          winners.length > 1
+            ? `Unentschieden! Sieger: ${winnerNames} (${topScore} Pkt)`
+            : `Sieger: ${winnerNames} (${topScore} Pkt)`
+        )
+      );
+
+      // Ranked list
+      const ranking = players
+        .slice()
+        .sort((a, b) => (b.totalScore ?? 0) - (a.totalScore ?? 0));
+      const rankWrap = el('div', 'summary-table-wrap');
+      const rankTable = el('table', 'summary-table');
+      const rtBody = document.createElement('tbody');
+      ranking.forEach((p, idx) => {
+        const tr = document.createElement('tr');
+        tr.appendChild(el('td', '', `${idx + 1}. ${p.name}`));
+        tr.appendChild(el('td', '', `${p.totalScore ?? 0} Pkt`));
+        rtBody.appendChild(tr);
+      });
+      rankTable.appendChild(rtBody);
+      rankWrap.appendChild(rankTable);
+      dom.gameOverPanel.appendChild(rankWrap);
+
+      // Full Truth Block directly on Endscreen
+      if (publicState.truthBlock?.length) {
+        dom.gameOverPanel.appendChild(
+          el('h4', 'mid-panel-subtitle', 'Block der Wahrheit')
+        );
+        const tbWrap = el('div', 'summary-table-wrap');
+        tbWrap.appendChild(buildTruthTable(players, publicState.truthBlock));
+        dom.gameOverPanel.appendChild(tbWrap);
+      }
+
+      if (isHost) {
+        const newBtn = el(
+          'button',
+          'btn btn-primary btn-block',
+          'Neue Partie (selber Raum)'
+        );
+        newBtn.type = 'button';
+        newBtn.dataset.testid = 'new-game-btn';
+        newBtn.addEventListener('click', () => callbacks.onNewGame?.());
+        dom.gameOverPanel.appendChild(newBtn);
+      } else {
+        dom.gameOverPanel.appendChild(
+          el(
+            'p',
+            'mid-panel-subtitle',
+            'Der Host kann eine neue Partie im selben Raum starten.'
+          )
+        );
+      }
+    }
+  }
+
+  function renderHand(view) {
+    const { publicState, localHand, localPlayerId } = view;
+    const players = publicState.players ?? [];
+    const localPlayerIndex = players.findIndex((p) => p.id === localPlayerId);
+    const isMyPlayTurn =
+      publicState.phase === 'PLAYING' &&
+      localPlayerIndex !== -1 &&
+      localPlayerIndex === publicState.currentTurnIndex;
+
+    const hand = Array.isArray(localHand) ? localHand : [];
+    const sorted = sortHand(hand, publicState.trumpSuit);
+    const trick = publicState.currentTrick ?? [];
+
+    const legalCards = isMyPlayTurn ? getLegalCards(sorted, trick) : [];
+    const legalIdSet = new Set(legalCards.map((c) => c.id));
+    const leadSuit = isMyPlayTurn ? determineLeadSuit(trick) : null;
+    const isSuitRestricted =
+      isMyPlayTurn &&
+      leadSuit !== null &&
+      sorted.some((c) => c.type === CARD_TYPES.NUMBER && c.suit === leadSuit);
+
+    if (isSuitRestricted && SUIT_META[leadSuit]) {
+      dom.suitHint.textContent = `Farbzwang: ${SUIT_META[leadSuit].label} bedienen`;
+      dom.suitHint.hidden = false;
+    } else {
+      dom.suitHint.hidden = true;
+      dom.suitHint.textContent = '';
+    }
+
+    // Preserve selectedCardId across non-hand-changing updates while card stays legal
+    if (
+      !isMyPlayTurn ||
+      !selectedCardId ||
+      !sorted.some((c) => c.id === selectedCardId) ||
+      !legalIdSet.has(selectedCardId)
+    ) {
+      selectedCardId = null;
+    }
+
+    dom.playCardBtn.disabled = !isMyPlayTurn || !selectedCardId;
+
+    const prevScrollLeft = dom.handCards.scrollLeft;
+    const handRenderKey = `${getHandSignature(sorted, publicState.trumpSuit)}|turn:${isMyPlayTurn}|sel:${selectedCardId ?? ''}|legal:${[...legalIdSet].join(',')}`;
+
+    if (handRenderKey !== lastHandRenderKey) {
+      lastHandRenderKey = handRenderKey;
+      dom.handCards.replaceChildren();
+
+      for (const card of sorted) {
+        const isLegal = isMyPlayTurn ? legalIdSet.has(card.id) : false;
+        const isBlocked = isMyPlayTurn && !isLegal;
+        const isSelected = isLegal && selectedCardId === card.id;
+
+        const cardEl = createCardElement(card, {
+          trumpSuit: publicState.trumpSuit,
+          isLegal,
+          isBlocked,
+          isSelected,
+          interactive: true,
+          onSelect: (cardId) => {
+            if (!isMyPlayTurn || !legalIdSet.has(cardId)) return;
+            if (selectedCardId === cardId) {
+              // Second tap plays card immediately
+              selectedCardId = null;
+              callbacks.onPlayCard?.(cardId);
+            } else {
+              selectedCardId = cardId;
+              renderHand(latestView);
+            }
+          },
+        });
+
+        dom.handCards.appendChild(cardEl);
+      }
+
+      dom.handCards.scrollLeft = prevScrollLeft;
+    }
+  }
+
+  function render(view) {
+    latestView = { ...latestView, ...view };
+    updateConnectionLed(latestView.connectionStatus);
+
+    const { publicState } = latestView;
+    if (!publicState || publicState.phase === 'LOBBY') {
+      selectedCardId = null;
+      lastHandRenderKey = '';
+      if (activeModal === 'truth' || (!publicState && activeModal === 'share')) {
+        closeModal();
+      }
+      renderLobby(latestView);
+    } else {
+      dom.lobbyScreen.hidden = true;
+      dom.tableScreen.hidden = false;
+      renderTopBar(publicState);
+      renderPlayersBar(publicState, latestView.localPlayerId);
+      renderCenterTable(latestView);
+      renderHand(latestView);
+    }
+
+    if (activeModal) {
+      renderModal();
+    }
+  }
+
+  // Bind static DOM event listeners once
+  dom.joinCodeInput.addEventListener('input', () => {
+    dom.joinCodeInput.value = dom.joinCodeInput.value
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 5);
+  });
+
+  dom.createRoomBtn.addEventListener('click', () => {
+    callbacks.onCreateRoom?.(dom.nameInput.value.trim());
+  });
+
+  dom.joinCodeBtn.addEventListener('click', () => {
+    callbacks.onJoinByCode?.(
+      dom.nameInput.value.trim(),
+      dom.joinCodeInput.value.trim().toUpperCase()
+    );
+  });
+
+  dom.copyLinkBtn.addEventListener('click', () => callbacks.onCopyLink?.());
+  dom.lobbyShareBtn.addEventListener('click', () => callbacks.onShare?.());
+  dom.shareBtn.addEventListener('click', () => callbacks.onShare?.());
+
+  dom.addBotBtn.addEventListener('click', () => callbacks.onAddBot?.());
+  dom.durationSelect.addEventListener('change', () => {
+    callbacks.onSettingsChange?.({
+      durationMode: dom.durationSelect.value,
+      plusMinusOne: dom.plusMinusToggle.checked,
+    });
+  });
+  dom.plusMinusToggle.addEventListener('change', () => {
+    callbacks.onSettingsChange?.({
+      durationMode: dom.durationSelect.value,
+      plusMinusOne: dom.plusMinusToggle.checked,
+    });
+  });
+
+  dom.startGameBtn.addEventListener('click', () => callbacks.onStartGame?.());
+  dom.leaveRoomBtn.addEventListener('click', () => callbacks.onLeaveRoom?.());
+
+  dom.playCardBtn.addEventListener('click', () => {
+    if (!selectedCardId) return;
+    const cardId = selectedCardId;
+    selectedCardId = null;
+    callbacks.onPlayCard?.(cardId);
+  });
+
+  dom.truthBlockBtn.addEventListener('click', () => openModal('truth'));
+  dom.rulesBtn.addEventListener('click', () => openModal('rules'));
+  dom.lobbyRulesBtn.addEventListener('click', () => openModal('rules'));
+  dom.modalCloseBtn.addEventListener('click', closeModal);
+  dom.modalBackdrop.addEventListener('click', (evt) => {
+    if (evt.target === dom.modalBackdrop) {
+      closeModal();
+    }
+  });
+
+  return {
+    render,
+    openShareModal: () => openModal('share'),
+    closeModal,
+    setNameInput: (name) => {
+      if (typeof name === 'string' && !dom.nameInput.value) {
+        dom.nameInput.value = name;
+      }
+    },
+    setJoinCodeInput: (code) => {
+      if (typeof code === 'string') {
+        dom.joinCodeInput.value = code.toUpperCase();
+      }
+    },
+    getSelectedCardId: () => selectedCardId,
+  };
+}

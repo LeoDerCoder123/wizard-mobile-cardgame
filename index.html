@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1726" />
+    <title>Wizard — Kartenspiel</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- LOBBY SCREEN -->
+      <main id="lobby-screen" class="lobby-screen" data-testid="lobby-screen">
+        <header class="lobby-header">
+          <div class="lobby-brand">
+            <span class="brand-emblem" aria-hidden="true">✦</span>
+            <div>
+              <h1 class="brand-title">WIZARD</h1>
+              <p class="brand-subtitle">Das Stichspiel der Vorhersagen</p>
+            </div>
+          </div>
+          <div class="header-actions">
+            <span
+              id="lobby-connection-led"
+              class="connection-led"
+              data-status="offline"
+              title="Verbindungsstatus"
+              aria-label="Verbindungsstatus: Offline"
+            ></span>
+            <button
+              type="button"
+              id="lobby-rules-btn"
+              class="btn btn-ghost btn-icon-text"
+              data-testid="lobby-rules-btn"
+            >
+              Regeln
+            </button>
+          </div>
+        </header>
+
+        <div id="lobby-error" class="alert-banner alert-error" role="alert" hidden></div>
+        <div id="lobby-status" class="alert-banner alert-info" role="status" hidden></div>
+
+        <!-- Unconnected View -->
+        <section id="lobby-connect-panel" class="lobby-card">
+          <div class="field-group">
+            <label for="name-input" class="field-label">Dein Name</label>
+            <input
+              id="name-input"
+              data-testid="name-input"
+              class="text-input"
+              type="text"
+              maxlength="18"
+              autocomplete="nickname"
+              placeholder="z. B. Gandalf"
+            />
+          </div>
+
+          <button
+            type="button"
+            id="create-room-btn"
+            data-testid="create-room-btn"
+            class="btn btn-primary btn-block"
+          >
+            Raum erstellen
+          </button>
+
+          <div class="divider-row"><span>oder per Code beitreten</span></div>
+
+          <div class="join-row">
+            <input
+              id="join-code-input"
+              data-testid="join-code-input"
+              class="text-input code-input"
+              type="text"
+              maxlength="5"
+              autocapitalize="characters"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="CODE"
+              aria-label="5-stelliger Raumcode"
+            />
+            <button
+              type="button"
+              id="join-code-btn"
+              data-testid="join-code-btn"
+              class="btn btn-secondary"
+            >
+              Beitreten
+            </button>
+          </div>
+        </section>
+
+        <!-- Connected Lobby View -->
+        <section id="lobby-room-panel" class="lobby-room-panel" hidden>
+          <div class="lobby-card room-code-card">
+            <div class="room-code-meta">
+              <span class="field-label">Raumcode</span>
+              <div
+                id="room-code-display"
+                data-testid="room-code-display"
+                class="room-code-value"
+              ></div>
+            </div>
+            <div class="room-share-actions">
+              <button
+                type="button"
+                id="copy-link-btn"
+                data-testid="copy-link-btn"
+                class="btn btn-secondary"
+              >
+                Link kopieren
+              </button>
+              <button
+                type="button"
+                id="lobby-share-btn"
+                data-testid="lobby-share-btn"
+                class="btn btn-ghost"
+              >
+                Teilen
+              </button>
+            </div>
+          </div>
+
+          <div class="lobby-card">
+            <div class="section-head">
+              <h2 class="section-title">Mitspieler (<span id="lobby-player-count">0</span>/6)</h2>
+              <button
+                type="button"
+                id="add-bot-btn"
+                data-testid="add-bot-btn"
+                class="btn btn-secondary btn-sm"
+                hidden
+              >
+                + KI-Bot hinzufügen
+              </button>
+            </div>
+            <ul id="lobby-player-list" class="lobby-player-list"></ul>
+          </div>
+
+          <div id="host-settings-card" class="lobby-card" hidden>
+            <h2 class="section-title">Spieleinstellungen</h2>
+            <div class="settings-grid">
+              <div class="field-group">
+                <label for="duration-select" class="field-label">Spieldauer</label>
+                <select
+                  id="duration-select"
+                  data-testid="duration-select"
+                  class="select-input"
+                >
+                  <option value="original">Original (alle Runden)</option>
+                  <option value="short5">Kurzpartie (5 Runden)</option>
+                  <option value="short10">Kurzpartie (10 Runden)</option>
+                </select>
+              </div>
+              <label class="toggle-row" for="plus-minus-toggle">
+                <span class="toggle-text">
+                  <strong>Plus/Minus Eins</strong>
+                  <small>Geber darf exakte Rundensumme nicht ansagen</small>
+                </span>
+                <input
+                  id="plus-minus-toggle"
+                  data-testid="plus-minus-toggle"
+                  type="checkbox"
+                  class="toggle-checkbox"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div id="guest-wait-card" class="lobby-card guest-wait-card" hidden>
+            <p class="muted-text">Warte darauf, dass der Host das Spiel startet …</p>
+            <p id="guest-settings-summary" class="settings-summary"></p>
+          </div>
+
+          <div class="lobby-footer-actions">
+            <button
+              type="button"
+              id="start-game-btn"
+              data-testid="start-game-btn"
+              class="btn btn-primary btn-block"
+              hidden
+            >
+              Spiel starten
+            </button>
+            <button
+              type="button"
+              id="leave-room-btn"
+              data-testid="leave-room-btn"
+              class="btn btn-ghost btn-block"
+            >
+              Raum verlassen
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- TABLE SCREEN (4-row strict CSS Grid) -->
+      <section id="table-screen" class="table-screen" data-testid="table-screen" hidden>
+        <!-- Row 1: Top Info Bar -->
+        <header class="top-bar">
+          <div class="top-bar-left">
+            <span id="round-indicator" class="round-pill" data-testid="round-indicator">Rd 1/10</span>
+            <div id="trump-badge" class="trump-badge" data-testid="trump-badge">
+              <span class="trump-label">Trumpf:</span>
+              <span id="trump-badge-content" class="trump-badge-content">Keiner</span>
+            </div>
+          </div>
+          <div class="top-bar-right">
+            <span
+              id="connection-led"
+              data-testid="connection-led"
+              class="connection-led"
+              data-status="offline"
+              title="Verbindungsstatus"
+              aria-label="Verbindungsstatus"
+            ></span>
+            <button
+              type="button"
+              id="truth-block-btn"
+              data-testid="truth-block-btn"
+              class="btn btn-ghost btn-compact"
+            >
+              Block
+            </button>
+            <button
+              type="button"
+              id="rules-btn"
+              data-testid="rules-btn"
+              class="btn btn-ghost btn-compact"
+            >
+              Regeln
+            </button>
+            <button
+              type="button"
+              id="share-btn"
+              data-testid="share-btn"
+              class="btn btn-ghost btn-compact"
+            >
+              Teilen
+            </button>
+          </div>
+        </header>
+
+        <!-- Row 2: Players Strip -->
+        <section id="players-bar" class="players-bar" aria-label="Mitspieler"></section>
+
+        <!-- Row 3: Central Trick & Phase Controls (minmax(0, 1fr)) -->
+        <main id="trick-area" class="trick-area" data-testid="trick-area">
+          <div id="table-error" class="alert-banner alert-error" role="alert" hidden></div>
+
+          <!-- Trick Banner (only when phase === 'TRICK_COMPLETE') -->
+          <div
+            id="trick-banner"
+            data-testid="trick-banner"
+            class="trick-banner"
+            hidden
+          ></div>
+
+          <!-- Trump Card Reminder + Phase Prompt -->
+          <div id="center-status" class="center-status"></div>
+
+          <!-- Trick Cards Grid -->
+          <div id="trick-cards" class="trick-cards"></div>
+
+          <!-- Mid-Table Interactive Panels (never cover #hand-area) -->
+          <div id="choose-trump-panel" class="mid-panel" hidden></div>
+          <div id="bidding-panel" class="mid-panel" hidden></div>
+          <div id="round-summary-panel" class="mid-panel" hidden></div>
+          <div id="game-over-panel" class="mid-panel game-over-panel" hidden></div>
+        </main>
+
+        <!-- Row 4: Bottom Hand Area -->
+        <footer id="hand-area" class="hand-area" data-testid="hand-area">
+          <div class="hand-toolbar">
+            <div id="suit-hint" data-testid="suit-hint" class="suit-hint" hidden></div>
+            <button
+              type="button"
+              id="play-card-btn"
+              data-testid="play-card-btn"
+              class="btn btn-primary btn-play"
+              disabled
+            >
+              Ausspielen
+            </button>
+          </div>
+          <div id="hand-cards" class="hand-cards" role="list" aria-label="Deine Handkarten"></div>
+        </footer>
+      </section>
+
+      <!-- MODALS -->
+      <div id="modal-backdrop" class="modal-backdrop" hidden>
+        <div
+          id="modal-dialog"
+          class="modal-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-title"
+        >
+          <div class="modal-header">
+            <h2 id="modal-title" class="modal-title"></h2>
+            <button
+              type="button"
+              id="modal-close-btn"
+              data-testid="modal-close-btn"
+              class="btn btn-ghost btn-compact"
+              aria-label="Schließen"
+            >
+              ✕
+            </button>
+          </div>
+          <div id="modal-body" class="modal-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
