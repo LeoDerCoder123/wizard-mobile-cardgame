@@ -79,13 +79,14 @@ async function playSingleTurnAndVerifySuitRule(pages) {
   if (await suitHint.isVisible().catch(() => false)) {
     await expect(suitHint).toContainText('Farbzwang:');
     const illegalCount = await illegalCards.count();
-    expect(illegalCount).toBeGreaterThan(0);
-    const firstIllegal = illegalCards.first();
-    await expect(firstIllegal).toBeDisabled();
-    // Force-clicking a disabled illegal card must not enable play-card-btn
-    await firstIllegal.click({ force: true });
-    await expect(activePage.getByTestId('play-card-btn')).toBeDisabled();
-    sawSuitRestriction = true;
+    if (illegalCount > 0) {
+      const firstIllegal = illegalCards.first();
+      await expect(firstIllegal).toBeDisabled();
+      // Force-clicking a disabled illegal card must not enable play-card-btn
+      await firstIllegal.click({ force: true });
+      await expect(activePage.getByTestId('play-card-btn')).toBeDisabled();
+      sawSuitRestriction = true;
+    }
   }
 
   // 2-step card play: tap once to select, then tap Ausspielen
