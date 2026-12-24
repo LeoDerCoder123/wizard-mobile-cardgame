@@ -236,6 +236,7 @@ export function startGame(state, rng = defaultRng) {
   state.dealerIndex = dealerIndex;
   state.truthBlock = [];
   state.winners = [];
+  state.endedEarly = false;
   state.currentTrick = [];
   state.lastTrickResult = null;
   state.trickPauseUntil = null;
@@ -535,6 +536,48 @@ export function calculateRoundPoints(bid, won) {
   return -10 * Math.abs(bid - won);
 }
 
+function computeWinners(players) {
+  if (!Array.isArray(players) || players.length === 0) return [];
+  const maxScore = Math.max(...players.map((p) => p.totalScore ?? 0));
+  return players
+    .map((p, seatIndex) => ({ p, seatIndex }))
+    .filter(({ p }) => (p.totalScore ?? 0) === maxScore)
+    .map(({ p, seatIndex }) => ({
+      id: p.id,
+      playerId: p.id,
+      name: p.name,
+      seatIndex,
+      totalScore: p.totalScore ?? 0,
+    }));
+}
+
+export function endGameEarly(state) {
+  if (!state || !Array.isArray(state.players) || state.players.length === 0) {
+    throw new Error('Invalid state passed to endGameEarly');
+  }
+  const allowedPhases = new Set([
+    'CHOOSE_TRUMP',
+    'BIDDING',
+    'PLAYING',
+    'TRICK_COMPLETE',
+    'ROUND_SUMMARY',
+  ]);
+  if (!allowedPhases.has(state.phase)) {
+    throw new Error(`endGameEarly is not valid in phase ${state.phase}`);
+  }
+
+  state.phase = 'GAME_OVER';
+  state.endedEarly = true;
+  state.trickPauseUntil = null;
+  state.currentTurnIndex = null;
+  state.currentTrick = [];
+  state.lastTrickResult = null;
+  state.hands = {};
+  state.deck = [];
+  state.winners = computeWinners(state.players);
+  return state;
+}
+
 export function advanceAfterTrickPause(state) {
   if (!state || state.phase !== 'TRICK_COMPLETE') {
     throw new Error('advanceAfterTrickPause is only valid in TRICK_COMPLETE phase');
@@ -580,17 +623,8 @@ export function advanceAfterTrickPause(state) {
     state.phase = 'ROUND_SUMMARY';
   } else {
     state.phase = 'GAME_OVER';
-    const maxScore = Math.max(...state.players.map((p) => p.totalScore));
-    state.winners = state.players
-      .map((p, seatIndex) => ({ p, seatIndex }))
-      .filter(({ p }) => p.totalScore === maxScore)
-      .map(({ p, seatIndex }) => ({
-        id: p.id,
-        playerId: p.id,
-        name: p.name,
-        seatIndex,
-        totalScore: p.totalScore,
-      }));
+    state.endedEarly = false;
+    state.winners = computeWinners(state.players);
   }
 
   return state;
@@ -639,6 +673,7 @@ export function resetForNewGame(state) {
   state.trickLeaderIndex = null;
   state.truthBlock = [];
   state.winners = [];
+  state.endedEarly = false;
   state.currentTrick = [];
   state.lastTrickResult = null;
   state.trumpCard = null;

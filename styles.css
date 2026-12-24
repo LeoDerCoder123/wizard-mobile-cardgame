@@ -1635,3 +1635,37 @@ button.wizard-card:disabled {
   flex-direction: column;
   gap: 8px;
 }
+
+.menu-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(8, 18, 30, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.menu-action-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.menu-action-title {
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.menu-action-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.menu-confirm-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}

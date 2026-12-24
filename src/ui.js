@@ -87,6 +87,7 @@ export function createWizardUI(callbacks = {}) {
     truthBlockBtn: document.getElementById('truth-block-btn'),
     rulesBtn: document.getElementById('rules-btn'),
     shareBtn: document.getElementById('share-btn'),
+    menuBtn: document.getElementById('menu-btn'),
     playersBar: document.getElementById('players-bar'),
     tableError: document.getElementById('table-error'),
     trickBanner: document.getElementById('trick-banner'),
@@ -109,7 +110,8 @@ export function createWizardUI(callbacks = {}) {
   };
 
   let selectedCardId = null;
-  let activeModal = null; // 'truth' | 'rules' | 'share' | null
+  let activeModal = null; // 'truth' | 'rules' | 'share' | 'menu' | null
+  let pendingMenuConfirm = null; // 'endEarly' | 'newGame' | 'leave' | null
   let latestView = {
     publicState: null,
     localHand: [],
@@ -131,11 +133,13 @@ export function createWizardUI(callbacks = {}) {
 
   function openModal(type) {
     activeModal = type;
+    pendingMenuConfirm = null;
     renderModal();
   }
 
   function closeModal() {
     activeModal = null;
+    pendingMenuConfirm = null;
     dom.modalBackdrop.hidden = true;
     dom.modalBody.replaceChildren();
   }
@@ -208,6 +212,94 @@ export function createWizardUI(callbacks = {}) {
         callbacks.onCopyLink?.();
       });
       dom.modalBody.appendChild(copyBtn);
+    } else if (activeModal === 'menu') {
+      dom.modalTitle.textContent = 'Spielmenü';
+      const state = latestView.publicState;
+      const isHostView = Boolean(latestView.isHost);
+      const completedRounds = state?.truthBlock?.length ?? 0;
+
+      const buildMenuCard = ({ key, title, desc, btnLabel, btnClass, testId, onConfirm }) => {
+        const card = el('div', 'menu-action-card');
+        const info = el('div', 'menu-action-info');
+        info.appendChild(el('strong', 'menu-action-title', title));
+        info.appendChild(el('p', 'menu-action-desc', desc));
+        card.appendChild(info);
+
+        if (pendingMenuConfirm === key) {
+          const confirmRow = el('div', 'menu-confirm-row');
+          const yesBtn = el('button', `btn ${btnClass}`, 'Ja, bestätigen');
+          yesBtn.type = 'button';
+          yesBtn.dataset.testid = `${testId}-confirm`;
+          yesBtn.addEventListener('click', () => {
+            closeModal();
+            onConfirm?.();
+          });
+          const cancelBtn = el('button', 'btn btn-ghost', 'Abbrechen');
+          cancelBtn.type = 'button';
+          cancelBtn.addEventListener('click', () => {
+            pendingMenuConfirm = null;
+            renderModal();
+          });
+          confirmRow.appendChild(cancelBtn);
+          confirmRow.appendChild(yesBtn);
+          card.appendChild(confirmRow);
+        } else {
+          const actionBtn = el('button', `btn ${btnClass} btn-block`, btnLabel);
+          actionBtn.type = 'button';
+          actionBtn.dataset.testid = testId;
+          actionBtn.addEventListener('click', () => {
+            pendingMenuConfirm = key;
+            renderModal();
+          });
+          card.appendChild(actionBtn);
+        }
+        return card;
+      };
+
+      if (isHostView && state && state.phase !== 'LOBBY' && state.phase !== 'GAME_OVER') {
+        dom.modalBody.appendChild(
+          buildMenuCard({
+            key: 'endEarly',
+            title: 'Spiel vorzeitig auswerten',
+            desc:
+              completedRounds > 0
+                ? `Beendet die Partie sofort und kürt die Sieger aus den ${completedRounds} abgeschlossenen Runden. Die laufende Runde zählt nicht.`
+                : 'Beendet die Partie sofort (bisher 0 abgeschlossene Runden — alle stehen bei 0 Punkten).',
+            btnLabel: 'Beenden & auswerten',
+            btnClass: 'btn-primary',
+            testId: 'menu-end-early-btn',
+            onConfirm: () => callbacks.onEndGameEarly?.(),
+          })
+        );
+      }
+
+      if (isHostView && state && state.phase !== 'LOBBY') {
+        dom.modalBody.appendChild(
+          buildMenuCard({
+            key: 'newGame',
+            title: 'Neues Spiel (selber Raum)',
+            desc: 'Bricht die aktuelle Partie ab, setzt Punkte zurück und kehrt mit allen Spielern in die Lobby zurück.',
+            btnLabel: 'Neues Spiel starten',
+            btnClass: 'btn-secondary',
+            testId: 'menu-new-game-btn',
+            onConfirm: () => callbacks.onNewGame?.(),
+          })
+        );
+      }
+
+      dom.modalBody.appendChild(
+        buildMenuCard({
+          key: 'leave',
+          title: 'Raum verlassen',
+          desc: isHostView
+            ? 'Trennt dich vom Raum. Dein lokaler Spielstand für diesen Raum wird gelöscht.'
+            : 'Kehrt zurück zum Startbildschirm.',
+          btnLabel: 'Raum verlassen',
+          btnClass: 'btn-danger',
+          testId: 'menu-leave-room-btn',
+          onConfirm: () => callbacks.onLeaveRoom?.(),
+        })
+      );
     }
   }
 
@@ -841,6 +933,17 @@ export function createWizardUI(callbacks = {}) {
         )
       );
 
+      if (publicState.endedEarly) {
+        const doneCount = publicState.truthBlock?.length ?? 0;
+        dom.gameOverPanel.appendChild(
+          el(
+            'p',
+            'mid-panel-subtitle',
+            `Vorzeitig ausgewertet · ${doneCount} abgeschlossene ${doneCount === 1 ? 'Runde' : 'Runden'} gewertet.`
+          )
+        );
+      }
+
       // Ranked list with medals
       const ranking = players
         .slice()
@@ -1104,6 +1207,7 @@ export function createWizardUI(callbacks = {}) {
   dom.truthBlockBtn.addEventListener('click', () => openModal('truth'));
   dom.rulesBtn.addEventListener('click', () => openModal('rules'));
   dom.lobbyRulesBtn.addEventListener('click', () => openModal('rules'));
+  dom.menuBtn?.addEventListener('click', () => openModal('menu'));
   dom.modalCloseBtn.addEventListener('click', closeModal);
   dom.modalBackdrop.addEventListener('click', (evt) => {
     if (evt.target === dom.modalBackdrop) {

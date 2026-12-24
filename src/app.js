@@ -6,6 +6,7 @@ import {
   applyPlayCard,
   advanceAfterTrickPause,
   startNextRound,
+  endGameEarly,
   resetForNewGame,
   getForbiddenBid,
 } from './engine.js';
@@ -842,6 +843,27 @@ export function initWizardApp() {
       publishHost(true);
       renderApp();
       schedulePostTransitionWork();
+    },
+    onEndGameEarly: () => {
+      if (!isHost || !hostInternal?.state) return;
+      const state = hostInternal.state;
+      if (state.phase === 'LOBBY' || state.phase === 'GAME_OVER') return;
+      if (trickPauseTimer !== null) {
+        clearTimeout(trickPauseTimer);
+        trickPauseTimer = null;
+      }
+      if (botTurnTimer !== null) {
+        clearTimeout(botTurnTimer);
+        botTurnTimer = null;
+      }
+      try {
+        endGameEarly(state);
+        publishHost(true);
+        renderApp();
+      } catch (err) {
+        errorMessage = err?.message || 'Partie konnte nicht beendet werden';
+        renderApp();
+      }
     },
     onNewGame: () => {
       if (!isHost || !hostInternal?.state) return;

@@ -18,6 +18,7 @@ import {
   applyPlayCard,
   advanceAfterTrickPause,
   startNextRound,
+  endGameEarly,
   resetForNewGame,
 } from '../src/engine.js';
 
@@ -766,4 +767,62 @@ test('GAME_OVER records all tied players in winners and final round (60/3 = 20) 
   for (const p of lastRoundState.players) {
     assert.equal(lastRoundState.hands[p.id].length, 20);
   }
+});
+
+test('endGameEarly scores winners from completed rounds only, supports ties, and resets cleanly', () => {
+  // Reject in LOBBY
+  assertRejected(() => endGameEarly(makeLobbyState(3)), 'endGameEarly rejected in LOBBY');
+
+  // Play Round 1 to ROUND_SUMMARY, then start Round 2 and abort mid-round
+  let state = applyAction(startGame, makeLobbyState(3, { durationMode: 'short5' }), createPrng(333));
+  if (state.phase === 'CHOOSE_TRUMP') {
+    state = applyAction(applyChooseTrump, state, state.dealerIndex, 'blue');
+  }
+  for (let k = 0; k < 3; k += 1) {
+    state = applyAction(applyBid, state, state.currentTurnIndex, 0);
+  }
+  for (let k = 0; k < 3; k += 1) {
+    const idx = state.currentTurnIndex;
+    const cid = state.hands[state.players[idx].id][0].id;
+    state = applyAction(applyPlayCard, state, idx, cid, 9000 + k);
+  }
+  state = applyAction(advanceAfterTrickPause, state);
+  assert.equal(state.phase, 'ROUND_SUMMARY');
+  const round1Scores = state.players.map((p) => p.totalScore);
+  const round1TruthCount = state.truthBlock.length;
+
+  // Enter Round 2 mid-play and end game early
+  state = applyAction(startNextRound, state, createPrng(444));
+  if (state.phase === 'CHOOSE_TRUMP') {
+    state = applyAction(applyChooseTrump, state, state.dealerIndex, 'red');
+  }
+  state = applyAction(applyBid, state, state.currentTurnIndex, 1);
+
+  state = applyAction(endGameEarly, state);
+  assert.equal(state.phase, 'GAME_OVER');
+  assert.equal(state.endedEarly, true);
+  assert.equal(state.currentTurnIndex, null);
+  assert.deepEqual(state.currentTrick, []);
+  assert.equal(state.truthBlock.length, round1TruthCount);
+  assert.deepEqual(
+    state.players.map((p) => p.totalScore),
+    round1Scores,
+  );
+  const expectedMax = Math.max(...round1Scores);
+  assert.ok(state.winners.length >= 1);
+  for (const w of state.winners) {
+    assert.equal(w.totalScore, expectedMax);
+  }
+
+  // Reject calling again in GAME_OVER
+  assertRejected(() => endGameEarly(state), 'endGameEarly rejected in GAME_OVER');
+
+  // Reset cleanly back to LOBBY for a brand-new game
+  const prevGameId = state.gameId;
+  state = applyAction(resetForNewGame, state);
+  assert.equal(state.phase, 'LOBBY');
+  assert.equal(state.endedEarly, false);
+  assert.equal(state.gameId, prevGameId + 1);
+  assert.equal(state.truthBlock.length, 0);
+  assert.deepEqual(state.winners, []);
 });

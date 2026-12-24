@@ -208,6 +208,7 @@ export function projectPublicState(state, meta = {}) {
     players,
     truthBlock: Array.isArray(state.truthBlock) ? state.truthBlock : [],
     winners: Array.isArray(state.winners) ? state.winners : [],
+    endedEarly: Boolean(state.endedEarly),
     lastEvent: state.lastEvent ?? null,
   };
 }
